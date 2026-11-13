@@ -18,7 +18,20 @@ from zoneinfo import ZoneInfo
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 DEFAULT_TEACHER_EMAIL = "stas.babunts@gmail.com"
 DB_PATH = os.environ.get("EASYSCH_DB", "/home/stas/apps/easysch/data/prod.db")
-SERVNOT55_BOT_TOKEN = "8484182543:AAG3g6h_6Fv2kg1jU1VMhIkWE4aFf-s3Ixc"
+def _get_bot_token():
+    token = os.environ.get("SERVNOT55_BOT_TOKEN")
+    if token:
+        return token
+    env_file = os.path.join(os.path.dirname(__file__), "..", ".env")
+    if os.path.exists(env_file):
+        with open(env_file, "r", encoding="utf-8") as ef:
+            for line in ef:
+                if line.strip().startswith("SERVNOT55_BOT_TOKEN="):
+                    return line.strip().split("=", 1)[1].strip("\"'")
+    return ""
+
+
+SERVNOT55_BOT_TOKEN = _get_bot_token()
 DEFAULT_CHAT_ID = "283499750"
 
 
