@@ -640,7 +640,7 @@ bindKey($("#dlAddTime"), (input) => {
   const time = `${pad2(sel.h)}:${pad2(sel.m)}`;
   const before = input.value.slice(0, input.selectionStart ?? input.value.length);
   if (!before.trim() || /[;,]\s*$/.test(before)) return time;
-  if (/(?:пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun|\d{1,2}\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd))\s*$/i.test(before)) {
+  if (/(?:пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun|\d{1,2}\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd)|[;,]\s*\d{1,2})\s*$/i.test(before)) {
     return /\s$/.test(before) ? time : ` ${time}`;
   }
   return `; ${time}`;
