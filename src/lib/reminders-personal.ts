@@ -59,6 +59,7 @@ export async function dispatchDailyReminders(): Promise<number> {
   const now = kyivNow();
   const today = now.toISOString().slice(0, 10);
   const currentDow = now.getUTCDay();
+  const currentDom = now.getUTCDate();
 
   const rules = await prisma.dailyReminder.findMany({
     where: { isActive: true },
@@ -72,7 +73,7 @@ export async function dispatchDailyReminders(): Promise<number> {
 
     const todaySlots: Date[] = [];
     for (const slot of splitTimes(rule.times)) {
-      const time = getSlotTimeForDay(slot, currentDow);
+      const time = getSlotTimeForDay(slot, currentDow, currentDom);
       if (!time) continue;
       const at = new Date(`${today}T${time}:00Z`);
       if (isNaN(at.getTime()) || at > now) continue;

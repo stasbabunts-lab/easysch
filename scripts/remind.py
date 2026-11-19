@@ -232,6 +232,45 @@ def parse_time_token(tok: str):
     return to_time_str(h, m_min)
 
 
+def parse_single_month_day(s: str, allow_bare: bool = False):
+    norm = re.sub(r"['’]", "", s.strip().lower())
+    pat = (
+        r'^(\d{1,2})(?:\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd))?$'
+        if allow_bare
+        else r'^(\d{1,2})\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd)$'
+    )
+    m = re.match(pat, norm)
+    if not m:
+        return None
+    n = int(m.group(1))
+    return n if 1 <= n <= 31 else None
+
+
+def parse_month_days_spec(s: str, allow_bare: bool = False):
+    clean = re.sub(r'^(?:в|во|на)\s+', '', s.strip().lower())
+    if not clean:
+        return None
+    has_suffix = bool(re.search(r'(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd)', clean, re.IGNORECASE))
+    bare = allow_bare or has_suffix
+    m_range = re.match(r'^(\d{1,2})\s*[-–—]\s*(\d{1,2})(?:\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd))?$', clean)
+    if m_range and bare:
+        d1, d2 = int(m_range.group(1)), int(m_range.group(2))
+        if 1 <= d1 <= d2 <= 31:
+            return list(range(d1, d2 + 1))
+        return None
+    parts = [p.strip() for p in re.split(r'[,/]+|\s+(?=\d)', clean) if p.strip()]
+    if not parts:
+        return None
+    res = []
+    for p in parts:
+        d = parse_single_month_day(p, bare)
+        if d is None:
+            return None
+        if d not in res:
+            res.append(d)
+    return res if res else None
+
+
 def parse_slot_token(tok: str):
     t = tok.strip()
     plain = parse_time_token(t)
@@ -246,6 +285,9 @@ def parse_slot_token(tok: str):
             days = parse_days_spec(day_str)
             if days:
                 return [f"{DOW_CANONICAL[d]} {tm}" for d in days]
+            doms = parse_month_days_spec(day_str, True)
+            if doms:
+                return [f"{d}-е {tm}" for d in doms]
     return None
 
 
@@ -253,10 +295,14 @@ def sort_slots(slots):
     def slot_rank(s):
         parts = s.strip().split()
         if len(parts) == 1:
-            return (0, parts[0])
-        d_idx = DOW_CANONICAL.index(parts[0]) if parts[0] in DOW_CANONICAL else 8
-        dow = 7 if d_idx == 0 else d_idx
-        return (dow, parts[1])
+            return (0, 0, parts[0])
+        if parts[0] in DOW_CANONICAL:
+            d_idx = DOW_CANONICAL.index(parts[0])
+            return (1, 7 if d_idx == 0 else d_idx, parts[1])
+        dom = parse_single_month_day(parts[0], True)
+        if dom is not None:
+            return (2, dom, parts[1])
+        return (3, 0, parts[1])
     return sorted(list(set(slots)), key=slot_rank)
 
 
@@ -306,6 +352,26 @@ def parse_daily_line(line: str):
         return " "
 
     text = re.sub(r'(?:^|\s+)(?:(?:в|во)\s+)?([a-zа-яё]+(?:(?:\s*,\s*|\s*[-–—]\s*)[a-zа-яё]+)*)\s+(\d{1,2}[:.]\d{2}|\b\d{1,2}\b)(?=[^\wа-яё]|$)', repl_spaced, text, flags=re.IGNORECASE)
+
+    # Inline month day(s) with explicit suffix + time, e.g. "5-е 10:00", "5 числа 10:00", "5ч10"
+    def repl_month(m):
+        day_part, time_part = m.group(1), m.group(2)
+        tm = parse_time_token(time_part)
+        if not tm:
+            return m.group(0)
+        doms = parse_month_days_spec(day_part, False)
+        if not doms:
+            return m.group(0)
+        for d in doms:
+            times.append(f"{d}-е {tm}")
+        return " "
+
+    text = re.sub(
+        r'(?:^|\s+)(?:(?:в|во|на)\s+)?(\d{1,2}\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd)(?:(?:\s*,\s*|\s*[-–—]\s*)\d{1,2}(?:\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd))?)*)\s*(\d{1,2}[:.]\d{2}|\b\d{1,2}\b|\d{3,4})(?=[^\wа-яё]|$)',
+        repl_month,
+        text,
+        flags=re.IGNORECASE,
+    )
 
     # Inline plain HH:MM
     def repl_plain(m):

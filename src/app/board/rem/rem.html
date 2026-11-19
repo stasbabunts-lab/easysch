@@ -198,7 +198,7 @@
       <button class="key" type="button" data-ins=":" title="Двоеточие">:</button>
       <button class="key wide" type="button" id="dlAddTime" title="Добавить время с барабанов">+ 00:00</button>
     </div>
-    <div class="dl-hint">«Спорт; пн14; ср18:30» — напомнит в эти дни недели, а без дня («14; 21») — каждый день</div>
+    <div class="dl-hint">«Спорт; пн14; ср18:30» — в дни недели, «5-е 10:00» или «1, 15 10» — числа месяца, «14; 21» — каждый день</div>
     <div class="dl-row">
       <button class="btn primary" id="dlBtn">Ежедневно</button>
       <button class="btn" id="dlCancel" style="display:none">Отмена</button>
@@ -640,7 +640,7 @@ bindKey($("#dlAddTime"), (input) => {
   const time = `${pad2(sel.h)}:${pad2(sel.m)}`;
   const before = input.value.slice(0, input.selectionStart ?? input.value.length);
   if (!before.trim() || /[;,]\s*$/.test(before)) return time;
-  if (/(?:пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun)\s*$/i.test(before)) {
+  if (/(?:пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun|\d{1,2}\s*(?:-?\s*(?:е|го|ое)|числ[оа]?|ч\.?|th|st|nd|rd))\s*$/i.test(before)) {
     return /\s$/.test(before) ? time : ` ${time}`;
   }
   return `; ${time}`;
