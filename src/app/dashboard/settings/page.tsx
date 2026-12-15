@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Copy, Check, ExternalLink, Bell, MessageCircle,
+  Copy, Check, ExternalLink, MessageCircle,
   Building2, ShieldCheck, Plus, Trash2, Eye, EyeOff,
-  Info, ToggleLeft, ToggleRight, Phone, CalendarDays, BookOpen, Globe,
+  Info, ToggleLeft, ToggleRight, User, SlidersHorizontal,
 } from "lucide-react";
 import {
   getLessonNouns,
@@ -49,6 +49,43 @@ interface BankAccount {
   isActive: boolean;
 }
 
+function CompactLocalePicker({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: Locale;
+  disabled?: boolean;
+  onChange: (next: Locale) => void;
+}) {
+  return (
+    <div
+      className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5 text-xs shrink-0"
+      role="group"
+    >
+      {LOCALE_OPTIONS.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(opt.value)}
+            title={opt.label}
+            className={`px-2.5 py-1 rounded-md font-medium transition-colors disabled:opacity-60 ${
+              active
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {opt.shortLabel}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const { data: session } = useSession();
   const router = useRouter();
@@ -76,9 +113,8 @@ export default function SettingsPage() {
     publicLocale: "uk",
   });
   const [savingAlias, setSavingAlias] = useState(false);
-  const [savingContacts, setSavingContacts] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [savingReminders, setSavingReminders] = useState(false);
-  const [savingDisplay, setSavingDisplay] = useState(false);
   const [savingWeekStart, setSavingWeekStart] = useState(false);
   const [savingLocale, setSavingLocale] = useState(false);
   const [savingPublicLocale, setSavingPublicLocale] = useState(false);
@@ -208,40 +244,27 @@ export default function SettingsPage() {
     }
   }
 
-  async function saveDisplayName(e: React.FormEvent) {
+  async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!settings.name.trim()) { toast.error(t.nameRequiredError); return; }
-    setSavingDisplay(true);
+    setSavingProfile(true);
     try {
       const res = await fetch("/api/teachers", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: settings.name.trim(), displayName: settings.displayName }),
+        body: JSON.stringify({
+          name: settings.name.trim(),
+          displayName: settings.displayName,
+          telegramUsername: settings.telegramUsername,
+          phone: settings.phone,
+        }),
       });
       if (!res.ok) throw new Error();
       toast.success(c.saved);
     } catch {
       toast.error(c.saveError);
     } finally {
-      setSavingDisplay(false);
-    }
-  }
-
-  async function saveContacts(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingContacts(true);
-    try {
-      const res = await fetch("/api/teachers", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ telegramUsername: settings.telegramUsername, phone: settings.phone }),
-      });
-      if (!res.ok) throw new Error();
-      toast.success(t.contactsSaved);
-    } catch {
-      toast.error(c.saveError);
-    } finally {
-      setSavingContacts(false);
+      setSavingProfile(false);
     }
   }
 
@@ -378,117 +401,219 @@ export default function SettingsPage() {
         <GuideButton />
       </div>
 
-      {/* Language */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Globe className="h-4 w-4 text-primary" />
-            {t.langCardTitle}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <div>
-              <Label>{t.uiLangLabel}</Label>
-              <p className="text-xs text-muted-foreground mt-0.5">{t.uiLangDesc}</p>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {LOCALE_OPTIONS.map((opt) => {
-                const active = settings.locale === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={savingLocale}
-                    onClick={() => saveUiLocale(opt.value)}
-                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="border-t border-border/40 pt-4 space-y-2">
-            <div>
-              <Label>{t.publicLangLabel}</Label>
-              <p className="text-xs text-muted-foreground mt-0.5">{t.publicLangDesc}</p>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {LOCALE_OPTIONS.map((opt) => {
-                const active = settings.publicLocale === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={savingPublicLocale}
-                    onClick={() => savePublicLocale(opt.value)}
-                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Telegram */}
+      {/* 1. Telegram & Reminders */}
       <Card className="border-border/50">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <MessageCircle className="h-4 w-4 text-blue-500" />
-            {t.tgCardTitle}
+            {t.tgAndRemindersTitle}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          {settings.telegramChatId ? (
-            <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3">
-              <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-              <p className="text-sm text-emerald-700">{t.tgConnected}</p>
-            </div>
-          ) : (
-            <>
-              <a
-                href={`https://t.me/EasySchBot?start=${code}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
-              >
-                <MessageCircle className="h-4 w-4" />
-                {t.tgConnectBtn}
-              </a>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                {t.tgHintPrefix}{" "}
+        <CardContent className="space-y-5">
+          {/* Bot connection */}
+          <div className="space-y-3">
+            {settings.telegramChatId ? (
+              <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2.5">
+                <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                <p className="text-sm text-emerald-700">{t.tgConnected}</p>
+              </div>
+            ) : (
+              <>
                 <a
-                  href="https://t.me/EasySchBot"
+                  href={`https://t.me/EasySchBot?start=${code}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-primary hover:underline"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
                 >
-                  @EasySchBot
-                </a>{" "}
-                {t.tgHintSuffix}
-              </p>
-              <div className="rounded-lg border border-border/50 bg-card px-4 py-3">
-                <code className="text-sm font-mono text-primary">/start {code}</code>
+                  <MessageCircle className="h-4 w-4" />
+                  {t.tgConnectBtn}
+                </a>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  {t.tgHintPrefix}{" "}
+                  <a
+                    href="https://t.me/EasySchBot"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline"
+                  >
+                    @EasySchBot
+                  </a>{" "}
+                  {t.tgHintSuffix}
+                </p>
+                <div className="rounded-lg border border-border/50 bg-card px-3.5 py-2.5 flex items-center justify-between">
+                  <code className="text-sm font-mono text-primary">/start {code}</code>
+                  <Button size="icon" variant="ghost" className="h-7 w-7" onClick={copyCode} title={t.copyCodeTitle}>
+                    {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Reminder minutes */}
+          <form onSubmit={saveReminderSettings} className="border-t border-border/40 pt-4 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t.teacherRemPrefix} {resolvedNoun.gen})</Label>
+                <Input
+                  value={settings.teacherReminderMinutes}
+                  placeholder="60, 1440"
+                  onChange={(e) => setSettings((s) => ({ ...s, teacherReminderMinutes: e.target.value }))}
+                />
               </div>
-            </>
-          )}
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t.studentRemPrefix} {resolvedNoun.gen})</Label>
+                <Input
+                  value={settings.studentReminderMinutes}
+                  placeholder="60"
+                  onChange={(e) => setSettings((s) => ({ ...s, studentReminderMinutes: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                {t.remExamplePrefix} <code className="bg-muted px-1 rounded">60, 1440</code> {t.remExampleSuffix}
+              </p>
+              <Button type="submit" size="sm" disabled={savingReminders}>
+                {savingReminders ? c.saving : c.save}
+              </Button>
+            </div>
+          </form>
         </CardContent>
       </Card>
 
-      {/* Bank accounts */}
+      {/* 2. Profile & Public Page */}
+      <Card className="border-border/50">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <User className="h-4 w-4 text-primary" />
+            {t.profileAndPublicTitle}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {/* Code + Public link */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <code className="font-mono text-sm font-bold tracking-widest text-primary bg-primary/10 rounded-md px-2.5 py-1">
+                {code}
+              </code>
+              <Button size="icon" variant="ghost" className="h-7 w-7" onClick={copyCode} title={t.copyCodeTitle}>
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+              </Button>
+              <span className="text-xs text-muted-foreground">{t.codeForTg}</span>
+            </div>
+
+            <form onSubmit={saveAlias} className="space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <div className="flex flex-1 min-w-0 rounded-md border border-input overflow-hidden focus-within:ring-2 focus-within:ring-primary/30">
+                  <span className="flex items-center px-2.5 text-xs text-muted-foreground bg-muted border-r border-input whitespace-nowrap select-none">
+                    easy-sch.com/
+                  </span>
+                  <input
+                    value={settings.alias}
+                    onChange={(e) => setSettings((s) => ({ ...s, alias: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }))}
+                    placeholder={code.toLowerCase()}
+                    title={t.aliasTooltip}
+                    className="flex-1 px-2.5 py-1.5 text-sm font-mono bg-background outline-none min-w-0"
+                  />
+                </div>
+                {aliasDirty ? (
+                  <Button type="submit" size="sm" disabled={savingAlias}>
+                    {savingAlias ? "..." : c.save}
+                  </Button>
+                ) : (
+                  <>
+                    <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={copyUrl} title={t.copyLinkTitle}>
+                      <Copy className="h-4 w-4" />
+                    </Button>
+                    <a href={publicUrl} target="_blank" rel="noopener noreferrer" title={t.openPageTitle}>
+                      <Button type="button" size="icon" variant="ghost" className="h-8 w-8">
+                        <ExternalLink className="h-4 w-4" />
+                      </Button>
+                    </a>
+                  </>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {aliasDirty ? t.aliasHintDirty : t.aliasHintClean}
+              </p>
+            </form>
+
+            {/* Public schedule language — compact inline row right next to public link */}
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{t.publicLangLabel}</p>
+                <p className="text-xs text-muted-foreground">{t.publicLangDesc}</p>
+              </div>
+              <CompactLocalePicker
+                value={settings.publicLocale}
+                disabled={savingPublicLocale}
+                onChange={savePublicLocale}
+              />
+            </div>
+          </div>
+
+          {/* Name, Display Name, Contacts — one unified form */}
+          <form onSubmit={saveProfile} className="border-t border-border/40 pt-4 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t.yourNameLabel}</Label>
+                <Input
+                  value={settings.name}
+                  onChange={(e) => setSettings((s) => ({ ...s, name: e.target.value }))}
+                  placeholder={t.yourNamePlaceholder}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">
+                  {t.displayNameLabel} <span className="text-muted-foreground font-normal">({c.optional})</span>
+                </Label>
+                <Input
+                  value={settings.displayName}
+                  onChange={(e) => setSettings((s) => ({ ...s, displayName: e.target.value }))}
+                  placeholder={t.displayNamePlaceholder}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label className="text-xs">{t.yourTgLabel}</Label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm select-none">@</span>
+                  <Input
+                    value={settings.telegramUsername}
+                    onChange={(e) => setSettings((s) => ({ ...s, telegramUsername: e.target.value.replace(/^@/, "") }))}
+                    placeholder="username"
+                    className="pl-7"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">
+                  {t.phoneLabel} <span className="text-muted-foreground font-normal">({c.byChoice})</span>
+                </Label>
+                <Input
+                  value={settings.phone}
+                  onChange={(e) => setSettings((s) => ({ ...s, phone: e.target.value }))}
+                  placeholder="+380 99 000 00 00"
+                  type="tel"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <p className="text-xs text-muted-foreground flex-1 min-w-[200px]">{t.contactsHint}</p>
+              <Button type="submit" size="sm" disabled={savingProfile}>
+                {savingProfile ? c.saving : t.saveProfileBtn}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* 3. Bank accounts */}
       <Card className="border-border/50">
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
@@ -500,7 +625,7 @@ export default function SettingsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex gap-3 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3">
+          <div className="flex gap-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3.5 py-2.5">
             <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
             <p className="text-xs text-emerald-800 leading-relaxed">
               <strong>{t.bankReadOnlyTitle}</strong> {t.bankReadOnlyDesc}
@@ -508,9 +633,8 @@ export default function SettingsPage() {
           </div>
 
           {accounts.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-2">
-              {t.bankEmpty1}
-              <br />
+            <p className="text-sm text-muted-foreground py-1">
+              {t.bankEmpty1}{" "}
               <span className="text-xs">{t.bankEmpty2}</span>
             </p>
           ) : (
@@ -518,7 +642,7 @@ export default function SettingsPage() {
               {accounts.map((acc) => (
                 <div
                   key={acc.id}
-                  className={`flex items-center gap-3 rounded-lg border px-4 py-3 transition-colors ${
+                  className={`flex items-center gap-3 rounded-lg border px-3.5 py-2.5 transition-colors ${
                     acc.isActive ? "border-border/50 bg-card" : "border-border/30 bg-muted/20 opacity-60"
                   }`}
                 >
@@ -549,22 +673,61 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* Schedule view */}
+      {/* 4. Interface & Schedule preferences */}
       <Card className="border-border/50">
-        <CardHeader className="pb-3">
+        <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
-            <CalendarDays className="h-4 w-4" />
-            {t.scheduleViewTitle}
+            <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+            {t.interfaceAndScheduleTitle}
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="divide-y divide-border/40">
+          {/* Site interface language */}
+          <div className="flex items-center justify-between gap-3 py-3 first:pt-1">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{t.uiLangLabel}</p>
+              <p className="text-xs text-muted-foreground">{t.uiLangDesc}</p>
+            </div>
+            <CompactLocalePicker
+              value={settings.locale}
+              disabled={savingLocale}
+              onChange={saveUiLocale}
+            />
+          </div>
+
+          {/* Lesson noun */}
+          <div className="py-3 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{t.nounCardTitle}</p>
+                <p className="text-xs text-muted-foreground">{t.nounHint}</p>
+              </div>
+              <select
+                value={resolvedNoun.key === "custom" ? settings.lessonNoun : resolvedNoun.key}
+                onChange={(e) => saveLessonNoun(e.target.value)}
+                className="rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 shrink-0"
+              >
+                {resolvedNoun.key === "custom" && (
+                  <option value={settings.lessonNoun}>{settings.lessonNoun} {t.customWordSuffix}</option>
+                )}
+                {nounsList.map((n) => (
+                  <option key={n.key} value={n.key}>{cap(n.nom)}</option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[11px] text-muted-foreground bg-muted/40 rounded-md px-2.5 py-1.5">
+              ⏰ {t.nounPreview1Prefix} <b className="text-foreground">{resolvedNoun.acc}</b> · 📅 {t.nounPreview3Prefix} <b className="text-foreground">{resolvedNoun.plural}</b>
+            </p>
+          </div>
+
+          {/* Week starts Monday */}
           <button
             type="button"
             onClick={toggleWeekStart}
             disabled={savingWeekStart}
-            className="w-full flex items-center gap-3 rounded-lg border border-border/50 px-4 py-3 text-left hover:bg-muted/50 transition-colors disabled:opacity-60"
+            className="w-full flex items-center justify-between gap-3 py-3 text-left hover:opacity-80 transition-opacity disabled:opacity-60"
           >
-            <div className="flex-1">
+            <div className="min-w-0">
               <p className="text-sm font-medium">{t.weekMondayTitle}</p>
               <p className="text-xs text-muted-foreground">{t.weekMondayDesc}</p>
             </div>
@@ -572,58 +735,14 @@ export default function SettingsPage() {
               ? <ToggleRight className="h-6 w-6 text-emerald-600 shrink-0" />
               : <ToggleLeft className="h-6 w-6 text-muted-foreground shrink-0" />}
           </button>
-        </CardContent>
-      </Card>
 
-      {/* What to call the meetings */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <BookOpen className="h-4 w-4" />
-            {t.nounCardTitle}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <select
-            value={
-              resolvedNoun.key === "custom"
-                ? settings.lessonNoun
-                : resolvedNoun.key
-            }
-            onChange={(e) => saveLessonNoun(e.target.value)}
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-          >
-            {resolvedNoun.key === "custom" && (
-              <option value={settings.lessonNoun}>{settings.lessonNoun} {t.customWordSuffix}</option>
-            )}
-            {nounsList.map((n) => (
-              <option key={n.key} value={n.key}>{cap(n.nom)}</option>
-            ))}
-          </select>
-          <p className="text-xs text-muted-foreground">{t.nounHint}</p>
-          <div className="rounded-lg bg-muted/50 border border-border/40 px-3 py-2.5 text-xs leading-6 text-muted-foreground space-y-0.5">
-            <p>⏰ {t.nounPreview1Prefix} <b className="text-foreground">{resolvedNoun.acc}</b></p>
-            <p>{t.nounPreview2Prefix} <b className="text-foreground">{resolvedNoun.acc}</b>{t.nounPreview2Suffix}</p>
-            <p>📅 {t.nounPreview3Prefix} <b className="text-foreground">{resolvedNoun.plural}</b> · {t.nounPreview3Mid} <b className="text-foreground">{resolvedNoun.genPl}</b></p>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Client card */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Phone className="h-4 w-4" />
-            {t.clientCardTitle}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+          {/* Show client phone */}
           <button
             type="button"
             onClick={toggleShowStudentPhone}
-            className="w-full flex items-center gap-3 rounded-lg border border-border/50 px-4 py-3 text-left hover:bg-muted/50 transition-colors"
+            className="w-full flex items-center justify-between gap-3 py-3 last:pb-1 text-left hover:opacity-80 transition-opacity"
           >
-            <div className="flex-1">
+            <div className="min-w-0">
               <p className="text-sm font-medium">{t.phoneFieldTitle}</p>
               <p className="text-xs text-muted-foreground">{t.phoneFieldDesc}</p>
             </div>
@@ -631,161 +750,6 @@ export default function SettingsPage() {
               ? <ToggleRight className="h-6 w-6 text-emerald-600 shrink-0" />
               : <ToggleLeft className="h-6 w-6 text-muted-foreground shrink-0" />}
           </button>
-        </CardContent>
-      </Card>
-
-      {/* Teacher code */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-3"><CardTitle className="text-base">{t.codeLinkTitle}</CardTitle></CardHeader>
-
-        <CardContent className="space-y-3">
-          <div className="flex items-center gap-2">
-            <code className="font-mono text-lg font-bold tracking-widest text-primary bg-primary/10 rounded-lg px-3 py-1.5">
-              {code}
-            </code>
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={copyCode} title={t.copyCodeTitle}>
-              {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-            </Button>
-            <span className="text-xs text-muted-foreground">{t.codeForTg}</span>
-          </div>
-
-          <form onSubmit={saveAlias} className="space-y-1.5">
-            <div className="flex items-center gap-1.5">
-              <div className="flex flex-1 min-w-0 rounded-md border border-input overflow-hidden focus-within:ring-2 focus-within:ring-primary/30">
-                <span className="flex items-center px-2.5 text-xs text-muted-foreground bg-muted border-r border-input whitespace-nowrap select-none">
-                  easy-sch.com/
-                </span>
-                <input
-                  value={settings.alias}
-                  onChange={(e) => setSettings((s) => ({ ...s, alias: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }))}
-                  placeholder={code.toLowerCase()}
-                  title={t.aliasTooltip}
-                  className="flex-1 px-2.5 py-1.5 text-sm font-mono bg-background outline-none min-w-0"
-                />
-              </div>
-              {aliasDirty ? (
-                <Button type="submit" size="sm" disabled={savingAlias}>
-                  {savingAlias ? "..." : c.save}
-                </Button>
-              ) : (
-                <>
-                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={copyUrl} title={t.copyLinkTitle}>
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                  <a href={publicUrl} target="_blank" rel="noopener noreferrer" title={t.openPageTitle}>
-                    <Button type="button" size="icon" variant="ghost" className="h-8 w-8">
-                      <ExternalLink className="h-4 w-4" />
-                    </Button>
-                  </a>
-                </>
-              )}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {aliasDirty ? t.aliasHintDirty : t.aliasHintClean}
-            </p>
-          </form>
-        </CardContent>
-      </Card>
-
-      {/* Display name */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">{t.displayCardTitle}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={saveDisplayName} className="space-y-4">
-            <div className="space-y-2">
-              <Label>{t.yourNameLabel}</Label>
-              <p className="text-xs text-muted-foreground">{t.yourNameDesc}</p>
-              <Input
-                value={settings.name}
-                onChange={(e) => setSettings((s) => ({ ...s, name: e.target.value }))}
-                placeholder={t.yourNamePlaceholder}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>{t.displayNameLabel} <span className="text-muted-foreground font-normal">({c.optional})</span></Label>
-              <p className="text-xs text-muted-foreground">{t.displayNameDesc}</p>
-              <Input
-                value={settings.displayName}
-                onChange={(e) => setSettings((s) => ({ ...s, displayName: e.target.value }))}
-                placeholder={t.displayNamePlaceholder}
-              />
-            </div>
-            <Button type="submit" disabled={savingDisplay}>
-              {savingDisplay ? c.saving : c.save}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      {/* Contacts */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Phone className="h-4 w-4" />
-            {t.contactsCardTitle}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={saveContacts} className="space-y-4">
-            <p className="text-xs text-muted-foreground">{t.contactsHint}</p>
-            <div className="space-y-2">
-              <Label>{t.yourTgLabel}</Label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm select-none">@</span>
-                <Input
-                  value={settings.telegramUsername}
-                  onChange={(e) => setSettings((s) => ({ ...s, telegramUsername: e.target.value.replace(/^@/, "") }))}
-                  placeholder="username"
-                  className="pl-7"
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>{t.phoneLabel} <span className="text-muted-foreground font-normal">({c.byChoice})</span></Label>
-              <Input
-                value={settings.phone}
-                onChange={(e) => setSettings((s) => ({ ...s, phone: e.target.value }))}
-                placeholder="+380 99 000 00 00"
-                type="tel"
-              />
-            </div>
-            <Button type="submit" disabled={savingContacts}>
-              {savingContacts ? c.saving : t.saveContactsBtn}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      {/* Reminders */}
-      <Card className="border-border/50">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Bell className="h-4 w-4" />
-            {t.remindersCardTitle}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={saveReminderSettings} className="space-y-4">
-            <div className="space-y-2">
-              <Label>{t.teacherRemPrefix} {resolvedNoun.gen})</Label>
-              <Input value={settings.teacherReminderMinutes} placeholder="60, 1440"
-                onChange={(e) => setSettings((s) => ({ ...s, teacherReminderMinutes: e.target.value }))} />
-              <p className="text-xs text-muted-foreground">
-                {t.remExamplePrefix} <code className="bg-muted px-1 rounded">60, 1440</code> {t.remExampleSuffix}
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label>{t.studentRemPrefix} {resolvedNoun.gen})</Label>
-              <Input value={settings.studentReminderMinutes} placeholder="60"
-                onChange={(e) => setSettings((s) => ({ ...s, studentReminderMinutes: e.target.value }))} />
-            </div>
-            <Button type="submit" disabled={savingReminders}>
-              {savingReminders ? c.saving : t.saveRemindersBtn}
-            </Button>
-          </form>
         </CardContent>
       </Card>
 
