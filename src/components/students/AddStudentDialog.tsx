@@ -15,17 +15,20 @@ import {
 } from "@/components/ui/dialog";
 import { Plus, UserCheck } from "lucide-react";
 import { StudentInviteBody } from "./StudentInvite";
+import { useI18n } from "@/lib/i18n/context";
 
 export function AddStudentDialog({
   noun = { gen: "заняття", plural: "заняття", groupGen: "групового заняття" },
 }: {
-  /** Teacher's word for a meeting — genitive / plural / genitive of a group one. */
   noun?: { gen: string; plural: string; groupGen: string };
 }) {
+  const { dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  // step: "form" | "invite"
   const [step, setStep] = useState<"form" | "invite">("form");
   const [studentName, setStudentName] = useState("");
   const [studentCode, setStudentCode] = useState("");
@@ -54,14 +57,13 @@ export function AddStudentDialog({
       router.refresh();
     } else {
       const data = await res.json();
-      toast.error(data.error ?? "Помилка");
+      toast.error(data.error ?? c.error);
     }
   }
 
   function handleClose(val: boolean) {
     setOpen(val);
     if (!val) {
-      // reset on close
       setTimeout(() => { setStep("form"); }, 200);
     }
   }
@@ -69,7 +71,7 @@ export function AddStudentDialog({
   return (
     <>
       <Button size="sm" onClick={() => { setStep("form"); setOpen(true); }}>
-        <Plus className="h-4 w-4 mr-2" /> Додати клієнта
+        <Plus className="h-4 w-4 mr-2" /> {t.addBtn}
       </Button>
 
       <Dialog open={open} onOpenChange={handleClose}>
@@ -78,27 +80,27 @@ export function AddStudentDialog({
           {step === "form" && (
             <>
               <DialogHeader>
-                <DialogTitle>Новий клієнт</DialogTitle>
+                <DialogTitle>{t.newClientTitle}</DialogTitle>
               </DialogHeader>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2">
-                  <Label>Ім&apos;я</Label>
-                  <Input name="name" placeholder="Анна Петренко" required />
+                  <Label>{t.nameLabel}</Label>
+                  <Input name="name" placeholder={t.namePlaceholder} required />
                 </div>
                 <div className="space-y-2">
-                  <Label>Ціна {noun.gen}</Label>
+                  <Label>{t.priceLabelPrefix} {noun.gen}</Label>
                   <Input name="lessonPrice" type="number" min="0" step="1" placeholder="1500" required />
                 </div>
                 <div className="space-y-2">
-                  <Label>Ціна {noun.groupGen} <span className="text-muted-foreground font-normal">(необов&apos;язково)</span></Label>
+                  <Label>{t.priceLabelPrefix} {noun.groupGen} <span className="text-muted-foreground font-normal">({c.optional})</span></Label>
                   <Input name="groupLessonPrice" type="number" min="1" step="1" placeholder="800" />
                 </div>
                 <div className="space-y-2">
-                  <Label>Нотатки (необов&apos;язково)</Label>
-                  <Textarea name="notes" placeholder="Рівень, цілі..." rows={2} />
+                  <Label>{t.notesLabel} ({c.optional})</Label>
+                  <Textarea name="notes" placeholder={t.notesPlaceholder} rows={2} />
                 </div>
                 <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? "Додаємо..." : "Додати"}
+                  {loading ? t.adding : t.add}
                 </Button>
               </form>
             </>
@@ -109,7 +111,7 @@ export function AddStudentDialog({
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2">
                   <UserCheck className="h-5 w-5 text-emerald-500" />
-                  {studentName} додано
+                  {studentName} {t.addedSuffix}
                 </DialogTitle>
               </DialogHeader>
 
@@ -120,7 +122,7 @@ export function AddStudentDialog({
                   className="w-full"
                   onClick={() => handleClose(false)}
                 >
-                  Закрити
+                  {c.close}
                 </Button>
               </div>
             </>

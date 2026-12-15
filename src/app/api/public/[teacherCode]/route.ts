@@ -11,7 +11,7 @@ export async function GET(
   // Resolve: alias (lowercase) first, then code (uppercase)
   const teacher = await prisma.teacher.findFirst({
     where: { OR: [{ alias: teacherCode.toLowerCase() }, { code: teacherCode.toUpperCase() }] },
-    select: { id: true, name: true, displayName: true, timezone: true, telegramUsername: true, phone: true },
+    select: { id: true, name: true, displayName: true, timezone: true, telegramUsername: true, phone: true, publicLocale: true },
   });
 
   if (!teacher) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -45,6 +45,7 @@ export async function GET(
     teacherName: teacher.displayName ?? teacher.name,
     telegramUsername: teacher.telegramUsername ?? null,
     phone: teacher.phone ?? null,
+    publicLocale: teacher.publicLocale ?? "uk",
     slots: slots.map((s) => ({
       date: s.date,
       startTime: s.startTime,

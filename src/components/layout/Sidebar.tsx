@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
-import { APP_NAME, LABELS } from "@/lib/labels";
+import { APP_NAME } from "@/lib/labels";
+import { useI18n } from "@/lib/i18n/context";
 import {
   LayoutDashboard,
   CalendarDays,
@@ -15,16 +16,17 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
 
-const NAV = [
-  { href: "/dashboard", label: LABELS.dashboard, icon: LayoutDashboard, exact: true },
-  { href: "/dashboard/schedule", label: LABELS.schedule, icon: CalendarDays },
-  { href: "/dashboard/students", label: LABELS.students, icon: Users },
-  { href: "/dashboard/payments", label: LABELS.payments, icon: CreditCard },
-  { href: "/dashboard/settings", label: LABELS.settings, icon: Settings },
-];
-
 export function Sidebar() {
   const pathname = usePathname();
+  const { dict } = useI18n();
+
+  const nav = [
+    { href: "/dashboard", label: dict.nav.dashboard, icon: LayoutDashboard, exact: true },
+    { href: "/dashboard/schedule", label: dict.nav.schedule, icon: CalendarDays },
+    { href: "/dashboard/students", label: dict.nav.students, icon: Users },
+    { href: "/dashboard/payments", label: dict.nav.payments, icon: CreditCard },
+    { href: "/dashboard/settings", label: dict.nav.settings, icon: Settings },
+  ];
 
   return (
     <aside className="flex h-full w-[220px] flex-col bg-sidebar shrink-0">
@@ -39,7 +41,7 @@ export function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-        {NAV.map(({ href, label, icon: Icon, exact }) => {
+        {nav.map(({ href, label, icon: Icon, exact }) => {
           const active = exact ? pathname === href : pathname.startsWith(href);
           return (
             <Link
@@ -66,7 +68,7 @@ export function Sidebar() {
           className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium text-sidebar-foreground hover:bg-white/[0.06] hover:text-white transition-all duration-150"
         >
           <LogOut className="h-4 w-4 shrink-0" />
-          Вийти
+          {dict.nav.logout}
         </button>
       </div>
     </aside>

@@ -17,6 +17,8 @@ import {
   formatRecurrencePhrase,
   parseRecurrenceDays,
 } from "@/lib/recurrence-label";
+import { useI18n } from "@/lib/i18n/context";
+import { intlLocale, type Locale } from "@/lib/i18n/types";
 
 function sanitizeDaysInput(raw: string): string {
   const digits = raw.replace(/[^0-9]/g, "").replace(/^0+/, "");
@@ -88,12 +90,15 @@ function cap(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-function countCreatedNoun(n: number, noun: NounForms): string {
+function countCreatedNoun(n: number, noun: NounForms, locale: Locale): string {
+  if (locale === "en") {
+    return `${n} ${Math.abs(n) === 1 ? noun.nom : noun.plural}`;
+  }
   const mod100 = Math.abs(n) % 100;
   const mod10 = mod100 % 10;
   if (mod100 >= 11 && mod100 <= 14) return `${n} ${noun.genPl}`;
   if (mod10 === 1) return `${n} ${noun.acc}`;
-  if (mod10 >= 2 && mod10 <= 4) return `${n} ${noun.plural}`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} ${locale === "ru" ? noun.gen : noun.plural}`;
   return `${n} ${noun.genPl}`;
 }
 
@@ -113,9 +118,7 @@ export interface NounForms {
   weeklyInstr: string;
   oneTimeNom: string;
   oneTimeInstr: string;
-  /** "це заняття" / "цю консультацію" / "цей урок" */
   thisAcc: string;
-  /** "цього заняття" / "цієї консультації" */
   thisGen: string;
 }
 
@@ -131,12 +134,7 @@ interface Props {
   noun?: NounForms;
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-void WEEK_MS;
-
-// Local calendar date "YYYY-MM-DD". Must NOT use toISOString() — that serializes
-// in UTC, so in UTC+ timezones (Ukraine) the early-morning hours shift the date
-// back a day, which e.g. turned a Monday-aligned week start into Sunday.
+// Local calendar date "YYYY-MM-DD". Must NOT use toISOString() — that serializes in UTC.
 function isoDate(d: Date) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -156,9 +154,9 @@ function startOfWeekMonday(date: Date) {
   return addDays(date, day === 0 ? -6 : 1 - day);
 }
 
-function formatDayLabel(dateStr: string) {
+function formatDayLabel(dateStr: string, locale: Locale) {
   const d = new Date(dateStr + "T12:00:00");
-  return d.toLocaleDateString("uk-UA", { weekday: "long", day: "numeric", month: "long" });
+  return d.toLocaleDateString(intlLocale(locale), { weekday: "long", day: "numeric", month: "long" });
 }
 
 function groupByDate(slots: SlotData[]) {
@@ -172,12 +170,14 @@ function groupByDate(slots: SlotData[]) {
 }
 
 export function ScheduleManager({ students: initialStudents, weekStartsMonday, showStudentPhone, noun = DEFAULT_NOUN }: Props) {
-  // Local copy so a client quick-created from the picker shows up immediately.
+  const { locale, dict } = useI18n();
+  const t = dict.schedule;
+  const c = dict.common;
+
   const [students, setStudents] = useState<StudentInfo[]>(initialStudents);
   useEffect(() => { setStudents(initialStudents); }, [initialStudents]);
   const [slots, setSlots] = useState<SlotData[]>([]);
   const [loading, setLoading] = useState(true);
-  // Offset in weeks from today (0 = current 2-week window)
   const [weekOffset, setWeekOffset] = useState(0);
 
   // Add dialog
@@ -281,14 +281,10 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
 
   useEffect(() => { loadSlots(); }, [loadSlots]);
 
-  // A client quick-created from the picker — add to the local list so it's
-  // immediately selectable. router state on the schedule page refreshes on nav.
   const handleStudentCreated = useCallback((student: StudentInfo) => {
     setStudents((prev) => [...prev, student]);
   }, []);
 
-  // Compute visible date range (1 week window).
-  // When weekStartsMonday is on, align the window to Monday; otherwise start from today.
   const windowBase = weekStartsMonday ? startOfWeekMonday(new Date()) : new Date();
   const windowStart = addDays(windowBase, weekOffset * 7);
   const windowEnd = addDays(windowStart, 6);
@@ -300,7 +296,6 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
   );
   const grouped = groupByDate(visibleSlots);
 
-  // All dates in the 7-day window
   const allDates: string[] = [];
   for (let i = 0; i < 7; i++) {
     allDates.push(isoDate(addDays(windowStart, i)));
@@ -337,12 +332,14 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       toast.success(
         effectiveIsRecurring
           ? effectiveIntervalDays === DEFAULT_RECURRENCE_DAYS
-            ? `Створено ${countCreatedNoun(created.length, noun)} (3 міс.)`
-            : `Створено ${countCreatedNoun(created.length, noun)} (${formatRecurrencePhrase(effectiveIntervalDays)})`
-          : `${cap(noun.acc)} додано`
+            ? `${t.createdPrefix} ${countCreatedNoun(created.length, noun, locale)} (${t.threeMonths})`
+            : `${t.createdPrefix} ${countCreatedNoun(created.length, noun, locale)} (${formatRecurrencePhrase(effectiveIntervalDays, locale)})`
+          : locale === "ru"
+            ? cap(t.addedSuffix)
+            : `${cap(noun.acc)} ${t.addedSuffix}`
       );
     } catch {
-      toast.error("Помилка додавання");
+      toast.error(t.addError);
     } finally {
       setAdding(false);
     }
@@ -367,15 +364,14 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       if (!res.ok) throw new Error();
       const data = await res.json();
       if (willBeRecurring) {
-        // Series created: add all new slots, remove the original
         setSlots((prev) => [
           ...prev.filter((s) => s.id !== toggleSlot.id),
           ...data.slots,
         ]);
         toast.success(
           toggleIntervalDays === DEFAULT_RECURRENCE_DAYS
-            ? `Створено ${data.slots.length} щотижневих ${noun.genPl}`
-            : `Створено ${countCreatedNoun(data.slots.length, noun)} (${formatRecurrencePhrase(toggleIntervalDays)})`
+            ? `${t.createdPrefix} ${data.slots.length} ${t.weeklyGenPl} ${noun.genPl}`
+            : `${t.createdPrefix} ${countCreatedNoun(data.slots.length, noun, locale)} (${formatRecurrencePhrase(toggleIntervalDays, locale)})`
         );
       } else {
         setSlots((prev) =>
@@ -385,12 +381,12 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
               : s
           )
         );
-        toast.success(`${cap(noun.nom)} тепер ${noun.oneTimeNom}`);
+        toast.success(`${cap(noun.nom)} ${t.nowOneTimeMid} ${noun.oneTimeNom}`);
       }
       setToggleSlot(null);
       setToggleCustomDaysStr("");
     } catch {
-      toast.error("Помилка зміни");
+      toast.error(t.changeError);
     } finally {
       setToggling(false);
     }
@@ -414,14 +410,18 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                 : s
             )
         );
-        toast.success(`Це і всі майбутні ${noun.plural} видалено`);
+        toast.success(
+          locale === "ru"
+            ? `Удалено: ${noun.thisAcc} и все будущие`
+            : `${t.deletedFuturePrefix} ${noun.plural} ${t.deletedSuffix}`
+        );
       } else {
         setSlots((prev) => prev.filter((s) => s.id !== data.id));
-        toast.success(`${cap(noun.acc)} видалено`);
+        toast.success(locale === "ru" ? "Удалено" : `${cap(noun.acc)} ${t.deletedSuffix}`);
       }
       setDeleteSlot(null);
     } catch {
-      toast.error("Помилка видалення");
+      toast.error(c.deleteError);
     } finally {
       setDeleting(false);
     }
@@ -450,8 +450,6 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
     try {
       const body: Record<string, unknown> = {
         applyTo: editState.applyTo,
-        // date is only meaningful for single-slot edits — changing the date of an
-        // entire recurring series to one fixed value would collapse all slots to the same day
         ...(editState.applyTo === "one" ? { date: editState.date } : {}),
         startTime: editState.startTime,
         endTime: editState.endTime,
@@ -461,7 +459,6 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       if (!editState.slot.isGroup) {
         body.studentId = editState.studentId || null;
       } else {
-        // groupStudentIds apply only to single slot (API ignores for "future")
         body.groupStudentIds = editState.groupStudentIds;
       }
       const res = await fetch(`/api/schedule/${editState.slot.id}`, {
@@ -478,15 +475,15 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
         }
         return next;
       });
-      toast.success("Збережено");
+      toast.success(c.saved);
       setEditState(null);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
       setEditState((s) => s && { ...s, saving: false });
     }
   }
 
-  // ── Sort students by last activity (slot date or createdAt) desc ─────
+  // ── Sort students by last activity desc ──────────────────────────────
   const sortedStudents = [...students].sort((a, b) => {
     const lastSlot = (s: StudentInfo) =>
       slots
@@ -512,6 +509,8 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
     );
   }, [slots, newSlot.date, newSlot.startTime, newSlot.endTime]);
 
+  const dateLoc = intlLocale(locale);
+
   // ── Render ────────────────────────────────────────────────────────────
   return (
     <div className="space-y-5">
@@ -522,27 +521,27 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className="text-sm font-medium flex-1 text-center sm:min-w-[200px]">
-            {new Date(windowStartStr + "T12:00:00").toLocaleDateString("uk-UA", { day: "numeric", month: "long" })}
+            {new Date(windowStartStr + "T12:00:00").toLocaleDateString(dateLoc, { day: "numeric", month: "long" })}
             {" – "}
-            {new Date(windowEndStr + "T12:00:00").toLocaleDateString("uk-UA", { day: "numeric", month: "long" })}
+            {new Date(windowEndStr + "T12:00:00").toLocaleDateString(dateLoc, { day: "numeric", month: "long" })}
           </span>
           <Button size="icon" variant="outline" onClick={() => setWeekOffset((o) => o + 1)}>
             <ChevronRight className="h-4 w-4" />
           </Button>
           {weekOffset !== 0 && (
             <Button variant="ghost" size="sm" onClick={() => setWeekOffset(0)} className="text-xs">
-              Сьогодні
+              {t.todayBtn}
             </Button>
           )}
         </div>
         <Button onClick={() => setAddOpen(true)} size="sm" className="w-full sm:w-auto">
-          <Plus className="h-4 w-4 mr-1" /> Додати {noun.acc}
+          <Plus className="h-4 w-4 mr-1" /> {t.addBtnPrefix} {noun.acc}
         </Button>
       </div>
 
       {/* Days */}
       {loading ? (
-        <div className="text-center py-12 text-muted-foreground text-sm">Завантаження...</div>
+        <div className="text-center py-12 text-muted-foreground text-sm">{c.loading}</div>
       ) : (
         <div className="space-y-2">
           {(() => {
@@ -560,17 +559,17 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                 <div key={date} className={`rounded-xl border border-border/40 bg-card ${dimmed ? "opacity-50" : ""}`}>
                   <div className="px-4 py-2.5 border-b border-border/30 flex items-center gap-2">
                     <span className="text-sm font-semibold capitalize text-muted-foreground">
-                      {formatDayLabel(date)}
+                      {formatDayLabel(date, locale)}
                     </span>
                     {isToday && (
                       <span className="text-[10px] font-bold bg-primary text-primary-foreground px-1.5 py-0.5 rounded-full">
-                        сьогодні
+                        {t.todayBadge}
                       </span>
                     )}
                   </div>
                   <div className="p-2 space-y-1.5">
                     {daySlots.length === 0 ? (
-                      <p className="text-xs text-muted-foreground/50 px-2 py-1">Немає {noun.genPl}</p>
+                      <p className="text-xs text-muted-foreground/50 px-2 py-1">{t.noSlotsPrefix} {noun.genPl}</p>
                     ) : (
                       daySlots.map((slot) => (
                         <SlotRow
@@ -588,19 +587,17 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
               );
             };
 
-            // Monday-aligned view: show the full week, past days dimmed instead of collapsed
             if (weekStartsMonday) {
               return <>{allDates.map((d) => renderDayCard(d, d < todayStr))}</>;
             }
 
             return (
               <>
-                {/* Collapsed past days — only on current window */}
                 {pastDates.length > 0 && (
                   <div className="rounded-xl border border-border/30 bg-muted/20 overflow-hidden">
                     <button
                       className="w-full flex items-center gap-2 px-4 py-2.5 text-left hover:bg-muted/40 transition-colors"
-                      onClick={() => setPastCollapsed((c) => !c)}
+                      onClick={() => setPastCollapsed((v) => !v)}
                     >
                       <ChevronDown
                         className={`h-3.5 w-3.5 text-muted-foreground/60 transition-transform duration-200 ${
@@ -608,10 +605,10 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                         }`}
                       />
                       <span className="text-xs font-medium text-muted-foreground/70">
-                        Минулі дні цього тижня
+                        {t.pastDaysTitle}
                       </span>
                       <span className="ml-auto text-[10px] text-muted-foreground/50">
-                        {pastDates.length} {pastDates.length === 1 ? "день" : "днів"}
+                        {pastDates.length} {daysWord(pastDates.length, locale)}
                       </span>
                     </button>
                     {!pastCollapsed && (
@@ -622,7 +619,6 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   </div>
                 )}
 
-                {/* Current and future days */}
                 {activeDates.map((d) => renderDayCard(d))}
               </>
             );
@@ -633,13 +629,13 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       {/* ── Add Dialog ── */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Додати {noun.acc}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t.addBtnPrefix} {noun.acc}</DialogTitle></DialogHeader>
           <div className="space-y-4 pt-2">
             <div className="space-y-1.5">
               <Label className="text-xs">
-                Дата{" "}
+                {t.dateLabel}{" "}
                 <span className="text-muted-foreground font-normal">
-                  ({new Date(newSlot.date + "T12:00:00").toLocaleDateString("uk-UA", { weekday: "long" })})
+                  ({new Date(newSlot.date + "T12:00:00").toLocaleDateString(dateLoc, { weekday: "long" })})
                 </span>
               </Label>
               <DateInput
@@ -651,7 +647,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
             <div className="space-y-1">
               <div className="flex gap-2">
                 <div className="flex-1 space-y-1.5">
-                  <Label className="text-xs">Початок</Label>
+                  <Label className="text-xs">{t.startLabel}</Label>
                   <TimeInput
                     ref={startTimeRef}
                     value={newSlot.startTime}
@@ -662,7 +658,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   />
                 </div>
                 <div className="w-24 space-y-1.5">
-                  <Label className="text-xs">Хв.</Label>
+                  <Label className="text-xs">{c.minLabel}</Label>
                   <Input
                     ref={durationRef}
                     type="text"
@@ -686,7 +682,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   />
                 </div>
                 <div className="flex-1 space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Кінець</Label>
+                  <Label className="text-xs text-muted-foreground">{t.endLabel}</Label>
                   <div className="h-9 flex items-center px-3 rounded-md border border-border/40 bg-muted/30 text-sm font-mono text-muted-foreground">
                     {newSlot.endTime}
                   </div>
@@ -696,11 +692,11 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                 <div className="flex items-center gap-1.5 text-xs text-amber-600 pt-0.5">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    Перетинається з{" "}
+                    {t.overlapsWith}{" "}
                     {conflictSlots.map((s) => {
                       const name = s.isGroup
-                        ? `групою (${s.groupStudents.map((g) => g.student.name).join(", ")})`
-                        : (s.student?.name ?? "вільним слотом");
+                        ? `${t.groupWith} (${s.groupStudents.map((g) => g.student.name).join(", ")})`
+                        : (s.student?.name ?? t.freeSlotGen);
                       return `${name} (${s.startTime}–${s.endTime})`;
                     }).join(", ")}
                   </span>
@@ -716,7 +712,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   !newSlot.isGroup ? "bg-primary text-primary-foreground" : "hover:bg-muted/50 text-muted-foreground"
                 }`}
               >
-                <User className="h-3.5 w-3.5" /> Індивідуальне
+                <User className="h-3.5 w-3.5" /> {t.individual}
               </button>
               <button
                 type="button"
@@ -725,13 +721,13 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   newSlot.isGroup ? "bg-primary text-primary-foreground" : "hover:bg-muted/50 text-muted-foreground"
                 }`}
               >
-                <Users className="h-3.5 w-3.5" /> Групове
+                <Users className="h-3.5 w-3.5" /> {t.groupType}
               </button>
             </div>
             {newSlot.isGroup ? (
               <>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Клієнти групи (необов&apos;язково)</Label>
+                  <Label className="text-xs">{t.groupClientsLabel} ({c.optional})</Label>
                   <MultiStudentPicker
                     value={newSlot.groupStudentIds}
                     onChange={(ids) => setNewSlot((s) => ({ ...s, groupStudentIds: ids }))}
@@ -746,22 +742,22 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                     className="h-4 w-4 rounded border-gray-300"
                   />
                   <div>
-                    <p className="text-sm font-medium">Вільно для запису</p>
-                    <p className="text-xs text-muted-foreground">Відображати в публічному розкладі</p>
+                    <p className="text-sm font-medium">{t.showAsFreeTitle}</p>
+                    <p className="text-xs text-muted-foreground">{t.showAsFreeDesc}</p>
                   </div>
                   <Eye className={`h-4 w-4 ml-auto ${newSlot.showAsFree ? "text-primary" : "text-muted-foreground/40"}`} />
                 </label>
               </>
             ) : (
               <div className="space-y-1.5">
-                <Label className="text-xs">Клієнт (необов&apos;язково)</Label>
+                <Label className="text-xs">{t.clientLabel} ({c.optional})</Label>
                 <StudentPicker
                   value={newSlot.studentId}
                   onChange={(id) => setNewSlot((s) => ({ ...s, studentId: id }))}
                   students={sortedStudents}
                   onCreate={handleStudentCreated}
                   showStudentPhone={showStudentPhone}
-                  priceLabel={`Ціна ${noun.gen}`}
+                  priceLabel={`${t.pricePrefix} ${noun.gen}`}
                 />
               </div>
             )}
@@ -782,15 +778,15 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   className="h-4 w-4 rounded border-gray-300"
                 />
                 <div>
-                  <p className="text-sm font-medium">Щотижнево</p>
-                  <p className="text-xs text-muted-foreground">Повторюється щотижня — серія продовжується автоматично</p>
+                  <p className="text-sm font-medium">{t.weeklyTitle}</p>
+                  <p className="text-xs text-muted-foreground">{t.weeklyDesc}</p>
                 </div>
                 <RefreshCw className={`h-4 w-4 ml-auto shrink-0 ${newSlot.isRecurring ? "text-emerald-500" : "text-muted-foreground/40"}`} />
               </label>
               <div className={`border-t border-border/50 px-4 py-2.5 transition-colors ${customDays !== null ? "bg-emerald-50/40" : ""}`}>
                 <div className="flex items-center gap-2">
                   <Label htmlFor="custom-recurrence-days" className="text-sm font-medium shrink-0">
-                    Кожні:
+                    {t.everyLabel}
                   </Label>
                   <Input
                     id="custom-recurrence-days"
@@ -809,22 +805,22 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                     className="w-16 h-8 text-center text-sm"
                   />
                   <span className="text-sm text-muted-foreground">
-                    {customDays !== null ? daysWord(customDays) : "днів"}
+                    {customDays !== null ? daysWord(customDays, locale) : daysWord(5, locale)}
                   </span>
                   <RefreshCw className={`h-4 w-4 ml-auto shrink-0 ${customDays !== null ? "text-emerald-500" : "text-muted-foreground/40"}`} />
                 </div>
                 {customDays !== null && (
                   <p className="text-xs text-muted-foreground mt-1.5">
-                    Повторюється {formatRecurrencePhrase(customDays)} — серія продовжується автоматично
+                    {t.repeatsPrefix} {formatRecurrencePhrase(customDays, locale)} {t.autoExtendsSuffix}
                   </p>
                 )}
               </div>
             </div>
             <div className="flex gap-2 pt-1">
               <Button onClick={handleAdd} disabled={adding} className="flex-1">
-                {adding ? "Створюємо..." : effectiveIsRecurring ? "Створити серію" : "Створити"}
+                {adding ? t.creating : effectiveIsRecurring ? t.createSeries : t.create}
               </Button>
-              <Button variant="outline" onClick={() => setAddOpen(false)}>Скасувати</Button>
+              <Button variant="outline" onClick={() => setAddOpen(false)}>{c.cancel}</Button>
             </div>
           </div>
         </DialogContent>
@@ -841,38 +837,42 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                 <DialogHeader>
                   <DialogTitle>
                     {toggleSlot?.isRecurring
-                      ? `Зробити ${noun.oneTimeInstr}?`
+                      ? `${t.makeQuestionPrefix} ${noun.oneTimeInstr}?`
                       : isCustomToggle
-                        ? `Повторювати ${formatRecurrencePhrase(toggleCustomDays)}?`
-                        : `Зробити ${noun.weeklyInstr}?`}
+                        ? `${t.repeatQuestionPrefix} ${formatRecurrencePhrase(toggleCustomDays, locale)}?`
+                        : `${t.makeQuestionPrefix} ${noun.weeklyInstr}?`}
                   </DialogTitle>
                 </DialogHeader>
                 {toggleSlot && (
                   <div className="space-y-4 pt-2">
                     <div className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
-                      <p className="font-medium">{formatDayLabel(toggleSlot.date)}</p>
+                      <p className="font-medium">{formatDayLabel(toggleSlot.date, locale)}</p>
                       <p className="text-muted-foreground">{toggleSlot.startTime} – {toggleSlot.endTime}</p>
                     </div>
                     {toggleSlot.isRecurring ? (
                       <p className="text-sm text-muted-foreground">
-                        {cap(noun.acc)} буде відв&apos;язано від серії і зроблено {noun.oneTimeInstr}.
+                        {locale === "ru"
+                          ? `Отвязать ${noun.thisAcc} от серии и сделать ${noun.oneTimeInstr}.`
+                          : locale === "en"
+                            ? `Detach ${noun.thisAcc} from the series and make it ${noun.oneTimeInstr}.`
+                            : `${cap(noun.acc)} ${t.detachConfirmMid} ${noun.oneTimeInstr}.`}
                       </p>
                     ) : (
                       <>
                         <p className="text-sm text-muted-foreground">
                           {isCustomToggle ? (
                             <>
-                              {cap(noun.nom)} повторюватиметься <strong>{formatRecurrencePhrase(toggleCustomDays)}</strong> — серія продовжується автоматично.
+                              {cap(noun.nom)} {t.willRepeatMid} <strong>{formatRecurrencePhrase(toggleCustomDays, locale)}</strong> {t.autoExtendsSuffix}.
                             </>
                           ) : (
                             <>
-                              {cap(noun.nom)} стане <strong>{noun.weeklyInstr}</strong> і повторюватиметься регулярно — серія продовжується автоматично.
+                              {cap(noun.nom)} {t.willBecomeMid} <strong>{noun.weeklyInstr}</strong> {t.willRepeatRegularly}
                             </>
                           )}
                         </p>
                         <div className="flex items-center gap-2 rounded-lg border border-border/50 px-3 py-2">
                           <Label htmlFor="toggle-recurrence-days" className="text-xs font-medium shrink-0">
-                            Або кожні:
+                            {t.orEveryLabel}
                           </Label>
                           <Input
                             id="toggle-recurrence-days"
@@ -884,16 +884,16 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                             className="w-16 h-8 text-center text-sm"
                           />
                           <span className="text-xs text-muted-foreground">
-                            {toggleCustomDays !== null ? daysWord(toggleCustomDays) : "днів"}
+                            {toggleCustomDays !== null ? daysWord(toggleCustomDays, locale) : daysWord(5, locale)}
                           </span>
                         </div>
                       </>
                     )}
                     <div className="flex gap-2">
                       <Button onClick={confirmToggle} disabled={toggling} className="flex-1">
-                        {toggling ? "..." : "Підтвердити"}
+                        {toggling ? "..." : t.confirm}
                       </Button>
-                      <Button variant="outline" onClick={() => { setToggleSlot(null); setToggleCustomDaysStr(""); }}>Скасувати</Button>
+                      <Button variant="outline" onClick={() => { setToggleSlot(null); setToggleCustomDaysStr(""); }}>{c.cancel}</Button>
                     </div>
                   </div>
                 )}
@@ -906,14 +906,14 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       {/* ── Delete Confirm Dialog ── */}
       <Dialog open={!!deleteSlot} onOpenChange={(o) => !o && setDeleteSlot(null)}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Видалити {noun.acc}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t.deleteTitlePrefix} {noun.acc}</DialogTitle></DialogHeader>
           {deleteSlot && (
             <div className="space-y-4 pt-2">
               <div className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
-                <p className="font-medium">{formatDayLabel(deleteSlot.date)}</p>
+                <p className="font-medium">{formatDayLabel(deleteSlot.date, locale)}</p>
                 <p className="text-muted-foreground">{deleteSlot.startTime} – {deleteSlot.endTime}</p>
                 {deleteSlot.student && (
-                  <p className="text-muted-foreground">Клієнт: {deleteSlot.student.name}</p>
+                  <p className="text-muted-foreground">{t.clientLabel}: {deleteSlot.student.name}</p>
                 )}
               </div>
               <div className="space-y-2">
@@ -924,7 +924,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   onClick={() => confirmDelete("one")}
                 >
                   <Calendar className="h-4 w-4 mr-2" />
-                  Тільки {noun.thisAcc}
+                  {t.deleteOnlyPrefix} {noun.thisAcc}
                 </Button>
                 {deleteSlot.isRecurring && (
                   <Button
@@ -934,12 +934,12 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                     onClick={() => confirmDelete("future")}
                   >
                     <Trash2 className="h-4 w-4 mr-2" />
-                    Це і всі майбутні
+                    {t.deleteThisAndFuture}
                   </Button>
                 )}
               </div>
               <Button variant="ghost" onClick={() => setDeleteSlot(null)} className="w-full">
-                Скасувати
+                {c.cancel}
               </Button>
             </div>
           )}
@@ -949,19 +949,18 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       {/* ── Unified Edit Dialog ── */}
       <Dialog open={!!editState} onOpenChange={(o) => !o && setEditState(null)}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Редагувати {noun.acc}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t.editTitlePrefix} {noun.acc}</DialogTitle></DialogHeader>
           {editState && (
             <div className="space-y-4 pt-2">
-              {/* Date — disabled for bulk "future" edits to prevent collapsing the whole series to one date */}
               <div className="space-y-1.5">
                 <Label className={`text-xs ${editState.applyTo === "future" ? "text-muted-foreground/50" : ""}`}>
-                  Дата{" "}
+                  {t.dateLabel}{" "}
                   {editState.applyTo === "one" ? (
                     <span className="text-muted-foreground font-normal">
-                      ({new Date(editState.date + "T12:00:00").toLocaleDateString("uk-UA", { weekday: "long" })})
+                      ({new Date(editState.date + "T12:00:00").toLocaleDateString(dateLoc, { weekday: "long" })})
                     </span>
                   ) : (
-                    <span className="text-muted-foreground/50 font-normal">— не змінюється для серії</span>
+                    <span className="text-muted-foreground/50 font-normal">{t.dateDisabledHint}</span>
                   )}
                 </Label>
                 <DateInput
@@ -975,7 +974,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
               {/* Time */}
               <div className="flex gap-2">
                 <div className="flex-1 space-y-1.5">
-                  <Label className="text-xs">Початок</Label>
+                  <Label className="text-xs">{t.startLabel}</Label>
                   <TimeInput
                     ref={editStartTimeRef}
                     value={editState.startTime}
@@ -987,7 +986,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   />
                 </div>
                 <div className="w-24 space-y-1.5">
-                  <Label className="text-xs">Хв.</Label>
+                  <Label className="text-xs">{c.minLabel}</Label>
                   <Input
                     ref={editDurationRef}
                     type="text"
@@ -1013,7 +1012,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                   />
                 </div>
                 <div className="flex-1 space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Кінець</Label>
+                  <Label className="text-xs text-muted-foreground">{t.endLabel}</Label>
                   <div className="h-9 flex items-center px-3 rounded-md border border-border/40 bg-muted/30 text-sm font-mono text-muted-foreground">
                     {editState.endTime}
                   </div>
@@ -1023,9 +1022,9 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
               {editState.slot.isGroup ? (
                 <div className="space-y-1.5">
                   <Label className="text-xs">
-                    Учасники{" "}
+                    {t.attendeesLabel}{" "}
                     <span className="text-muted-foreground font-normal">
-                      — тільки для {noun.thisGen}
+                      {t.onlyForPrefix} {noun.thisGen}
                     </span>
                   </Label>
                   <MultiStudentPicker
@@ -1036,14 +1035,14 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Клієнт</Label>
+                  <Label className="text-xs">{t.clientLabel}</Label>
                   <StudentPicker
                     value={editState.studentId}
                     onChange={(id) => setEditState((s) => s && { ...s, studentId: id })}
                     students={sortedStudents}
                     onCreate={handleStudentCreated}
                     showStudentPhone={showStudentPhone}
-                    priceLabel={`Ціна ${noun.gen}`}
+                    priceLabel={`${t.pricePrefix} ${noun.gen}`}
                   />
                 </div>
               )}
@@ -1057,8 +1056,8 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                     className="h-4 w-4 rounded border-gray-300"
                   />
                   <div>
-                    <p className="text-sm font-medium">Вільно для запису</p>
-                    <p className="text-xs text-muted-foreground">Відображати в публічному розкладі</p>
+                    <p className="text-sm font-medium">{t.showAsFreeTitle}</p>
+                    <p className="text-xs text-muted-foreground">{t.showAsFreeDesc}</p>
                   </div>
                   <Eye className={`h-4 w-4 ml-auto ${editState.showAsFree ? "text-primary" : "text-muted-foreground/40"}`} />
                 </label>
@@ -1067,9 +1066,9 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
               {editState.slot.isRecurring && (
                 <div className="space-y-2">
                   <Label className="text-xs">
-                    Застосувати до{" "}
+                    {t.applyToLabel}{" "}
                     <span className="text-muted-foreground font-normal">
-                      ({formatRecurrencePhrase(editState.slot.recurrenceIntervalDays)})
+                      ({formatRecurrencePhrase(editState.slot.recurrenceIntervalDays, locale)})
                     </span>
                   </Label>
                   <div className="flex gap-2">
@@ -1083,7 +1082,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                             : "border-border/50 text-muted-foreground hover:border-border"
                         }`}
                       >
-                        {v === "one" ? "Тільки це" : "Це і майбутні"}
+                        {v === "one" ? t.applyOne : t.applyFuture}
                       </button>
                     ))}
                   </div>
@@ -1091,9 +1090,9 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
               )}
               <div className="flex gap-2 pt-1">
                 <Button onClick={confirmEdit} disabled={editState.saving} className="flex-1">
-                  {editState.saving ? "Зберігаємо..." : "Зберегти"}
+                  {editState.saving ? c.saving : c.save}
                 </Button>
-                <Button variant="outline" onClick={() => setEditState(null)}>Скасувати</Button>
+                <Button variant="outline" onClick={() => setEditState(null)}>{c.cancel}</Button>
               </div>
             </div>
           )}
@@ -1105,20 +1104,22 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
 
 // ── Student picker with search ────────────────────────────────────────────────
 
-function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, priceLabel = "Ціна заняття" }: {
+function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, priceLabel }: {
   value: string;
   onChange: (id: string) => void;
   students: StudentInfo[];
   onCreate?: (student: StudentInfo) => void;
   showStudentPhone?: boolean;
-  /** "Ціна заняття" / "Ціна консультації" — quick-create price field. */
   priceLabel?: string;
 }) {
+  const { locale, dict } = useI18n();
+  const t = dict.schedule;
+  const c = dict.common;
+
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Quick-create state
   const [creating, setCreating] = useState(false);
   const [cName, setCName] = useState("");
   const [cPrice, setCPrice] = useState("");
@@ -1146,7 +1147,7 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
   }, [open, resetCreate]);
 
   const selected = students.find((s) => s.id === value);
-  const sorted = [...students].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const sorted = [...students].sort((a, b) => a.name.localeCompare(b.name, intlLocale(locale)));
   const filtered = search
     ? sorted.filter((s) => s.name.toLowerCase().includes(search.toLowerCase()))
     : sorted;
@@ -1154,8 +1155,8 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
   async function submitCreate() {
     const name = cName.trim();
     const priceNum = Number(cPrice.replace(",", "."));
-    if (!name) { toast.error("Вкажіть ім'я"); return; }
-    if (isNaN(priceNum) || priceNum < 0) { toast.error("Вкажіть коректну ціну"); return; }
+    if (!name) { toast.error(t.enterNameError); return; }
+    if (isNaN(priceNum) || priceNum < 0) { toast.error(t.enterPriceError); return; }
     setCSaving(true);
     try {
       const res = await fetch("/api/students", {
@@ -1171,12 +1172,12 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
       const student = await res.json();
       onCreate?.({ id: student.id, name: student.name, createdAt: student.createdAt });
       onChange(student.id);
-      toast.success("Клієнта створено");
+      toast.success(t.clientCreated);
       setOpen(false);
       setSearch("");
       resetCreate();
     } catch {
-      toast.error("Помилка створення");
+      toast.error(t.createError);
     } finally {
       setCSaving(false);
     }
@@ -1190,7 +1191,7 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
         className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm text-left flex items-center justify-between gap-2 hover:bg-muted/30 transition-colors"
       >
         <span className={selected ? "text-foreground" : "text-muted-foreground"}>
-          {selected ? selected.name : "— Вільно для запису —"}
+          {selected ? selected.name : t.freeOption}
         </span>
         <ChevronDown className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
       </button>
@@ -1199,11 +1200,11 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
         <div className="absolute z-50 w-full mt-1 rounded-md border border-border bg-popover shadow-md overflow-hidden">
           {creating ? (
             <div className="p-3 space-y-2">
-              <p className="text-xs font-medium text-muted-foreground">Новий клієнт</p>
+              <p className="text-xs font-medium text-muted-foreground">{t.newClientBtn}</p>
               <input
                 autoFocus
                 type="text"
-                placeholder="Ім'я"
+                placeholder={t.namePlaceholder}
                 className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-primary/30"
                 value={cName}
                 onChange={(e) => setCName(e.target.value)}
@@ -1222,7 +1223,7 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
               {showStudentPhone && (
                 <input
                   type="tel"
-                  placeholder="Телефон (за бажанням)"
+                  placeholder={t.phonePlaceholder}
                   className="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-primary/30"
                   value={cPhone}
                   onChange={(e) => setCPhone(e.target.value)}
@@ -1231,10 +1232,10 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
               )}
               <div className="flex gap-2 pt-0.5">
                 <Button type="button" size="sm" className="flex-1 h-8" disabled={cSaving} onClick={submitCreate}>
-                  {cSaving ? "Створюємо..." : "Створити"}
+                  {cSaving ? t.creating : t.create}
                 </Button>
                 <Button type="button" size="sm" variant="outline" className="h-8" disabled={cSaving} onClick={resetCreate}>
-                  Скасувати
+                  {c.cancel}
                 </Button>
               </div>
             </div>
@@ -1245,13 +1246,13 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
                 className={`w-full px-3 py-2 text-sm text-left transition-colors hover:bg-muted/50 ${!value ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground"}`}
                 onClick={() => { onChange(""); setOpen(false); setSearch(""); }}
               >
-                — Вільно для запису —
+                {t.freeOption}
               </button>
               <div className="border-t border-border/40 px-3 py-1.5">
                 <input
                   autoFocus
                   type="text"
-                  placeholder="Пошук..."
+                  placeholder={t.searchPlaceholder}
                   className="w-full text-sm bg-transparent outline-none placeholder:text-muted-foreground/50 py-0.5"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -1259,7 +1260,7 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
               </div>
               <div className="border-t border-border/40 max-h-44 overflow-y-auto">
                 {filtered.length === 0 ? (
-                  <p className="px-3 py-2 text-sm text-muted-foreground">Не знайдено</p>
+                  <p className="px-3 py-2 text-sm text-muted-foreground">{t.notFound}</p>
                 ) : (
                   filtered.map((s) => (
                     <button
@@ -1279,7 +1280,7 @@ function StudentPicker({ value, onChange, students, onCreate, showStudentPhone, 
                   className="w-full border-t border-border/40 px-3 py-2 text-sm text-left text-primary font-medium hover:bg-primary/5 transition-colors flex items-center gap-1.5"
                   onClick={() => { setCreating(true); setCName(search); }}
                 >
-                  <Plus className="h-3.5 w-3.5" /> Новий клієнт
+                  <Plus className="h-3.5 w-3.5" /> {t.newClientBtn}
                 </button>
               )}
             </>
@@ -1297,6 +1298,9 @@ function MultiStudentPicker({ value, onChange, students }: {
   onChange: (ids: string[]) => void;
   students: StudentInfo[];
 }) {
+  const { locale, dict } = useI18n();
+  const t = dict.schedule;
+
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1313,7 +1317,7 @@ function MultiStudentPicker({ value, onChange, students }: {
     return () => document.removeEventListener("mousedown", handle);
   }, [open]);
 
-  const sorted = [...students].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const sorted = [...students].sort((a, b) => a.name.localeCompare(b.name, intlLocale(locale)));
   const filtered = search ? sorted.filter((s) => s.name.toLowerCase().includes(search.toLowerCase())) : sorted;
 
   function toggle(id: string) {
@@ -1330,7 +1334,7 @@ function MultiStudentPicker({ value, onChange, students }: {
         className="w-full min-h-9 rounded-md border border-input bg-transparent px-3 py-1.5 text-sm text-left flex items-center justify-between gap-2 hover:bg-muted/30 transition-colors"
       >
         <span className={selectedNames.length > 0 ? "text-foreground" : "text-muted-foreground"}>
-          {selectedNames.length > 0 ? selectedNames.join(", ") : "Оберіть клієнтів..."}
+          {selectedNames.length > 0 ? selectedNames.join(", ") : t.selectClients}
         </span>
         <ChevronDown className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""}`} />
       </button>
@@ -1341,7 +1345,7 @@ function MultiStudentPicker({ value, onChange, students }: {
             <input
               autoFocus
               type="text"
-              placeholder="Пошук..."
+              placeholder={t.searchPlaceholder}
               className="w-full text-sm bg-transparent outline-none placeholder:text-muted-foreground/50 py-0.5"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -1349,7 +1353,7 @@ function MultiStudentPicker({ value, onChange, students }: {
           </div>
           <div className="max-h-44 overflow-y-auto">
             {filtered.length === 0 ? (
-              <p className="px-3 py-2 text-sm text-muted-foreground">Не знайдено</p>
+              <p className="px-3 py-2 text-sm text-muted-foreground">{t.notFound}</p>
             ) : (
               filtered.map((s) => {
                 const checked = value.includes(s.id);
@@ -1382,16 +1386,18 @@ interface SlotRowProps {
   onClick: () => void;
   onDelete: () => void;
   onToggleRecurring: () => void;
-  /** Instrumental form of "weekly" agreeing with the teacher's noun. */
   weeklyInstr: string;
 }
 
 function SlotRow({ slot, onClick, onDelete, onToggleRecurring, weeklyInstr }: SlotRowProps) {
+  const { locale, dict } = useI18n();
+  const t = dict.schedule;
+  const c = dict.common;
+
   const isRecurring = slot.isRecurring;
   const isGroup = slot.isGroup;
   const hasStudent = isGroup ? slot.groupStudents.length > 0 : !!slot.student;
 
-  // group = purple, individual with student = green/blue, free = grey
   const colors = isGroup
     ? { card: "border-purple-200 bg-purple-50/80", bar: "bg-purple-400", badge: "bg-purple-100 text-purple-700 hover:bg-purple-200", text: "text-purple-700", icon: "text-purple-600" }
     : hasStudent
@@ -1400,23 +1406,22 @@ function SlotRow({ slot, onClick, onDelete, onToggleRecurring, weeklyInstr }: Sl
         : { card: "border-blue-200 bg-blue-50/80", bar: "bg-blue-400", badge: "bg-blue-100 text-blue-700 hover:bg-blue-200", text: "text-blue-700", icon: "text-blue-600" }
       : { card: "border-border/40 bg-muted/30", bar: "bg-muted-foreground/25", badge: "bg-muted text-muted-foreground hover:bg-muted/80", text: "text-muted-foreground", icon: "text-muted-foreground/60" };
 
+  const recurrenceLabel = formatRecurrenceBadge(slot.recurrenceIntervalDays, locale);
+
   return (
     <div
       className={`flex items-center gap-3 rounded-lg px-3 py-2.5 border transition-colors cursor-pointer hover:brightness-95 ${colors.card}`}
       onClick={onClick}
     >
-      {/* Color indicator */}
       <div className={`w-1 h-8 rounded-full shrink-0 ${colors.bar}`} />
 
-      {/* Time */}
       <div className="shrink-0 text-center min-w-[90px]">
         <p className="text-sm font-mono font-semibold">
           {slot.startTime} – {slot.endTime}
         </p>
-        <p className="text-[10px] text-muted-foreground">{slot.durationMin} хв</p>
+        <p className="text-[10px] text-muted-foreground">{slot.durationMin} {c.minShort}</p>
       </div>
 
-      {/* Student(s) */}
       <div className="flex-1 min-w-0">
         {isGroup ? (
           slot.groupStudents.length > 0 ? (
@@ -1427,7 +1432,7 @@ function SlotRow({ slot, onClick, onDelete, onToggleRecurring, weeklyInstr }: Sl
               </span>
             </div>
           ) : (
-            <span className="text-xs text-muted-foreground/50">Група (без клієнтів)</span>
+            <span className="text-xs text-muted-foreground/50">{t.groupNoClients}</span>
           )
         ) : slot.student ? (
           <div className="flex items-center gap-1.5">
@@ -1437,30 +1442,23 @@ function SlotRow({ slot, onClick, onDelete, onToggleRecurring, weeklyInstr }: Sl
             </span>
           </div>
         ) : (
-          <span className="text-xs text-muted-foreground/50">Вільно</span>
+          <span className="text-xs text-muted-foreground/50">{t.freeLabel}</span>
         )}
       </div>
 
-      {/* Recurrence toggle */}
-      {(() => {
-        const recurrenceLabel = formatRecurrenceBadge(slot.recurrenceIntervalDays);
-        return (
-          <button
-            onClick={(e) => { e.stopPropagation(); onToggleRecurring(); }}
-            title={isRecurring ? `${recurrenceLabel} — натисніть щоб змінити` : `Разово — натисніть щоб зробити ${weeklyInstr}`}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors shrink-0 whitespace-nowrap ${colors.badge}`}
-          >
-            <RefreshCw className="h-3 w-3 shrink-0" />
-            {isRecurring ? recurrenceLabel : "Разове"}
-          </button>
-        );
-      })()}
+      <button
+        onClick={(e) => { e.stopPropagation(); onToggleRecurring(); }}
+        title={isRecurring ? `${recurrenceLabel} ${t.clickToChangeSuffix}` : `${t.oneTimeTooltipPrefix} ${weeklyInstr}`}
+        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors shrink-0 whitespace-nowrap ${colors.badge}`}
+      >
+        <RefreshCw className="h-3 w-3 shrink-0" />
+        {isRecurring ? recurrenceLabel : t.oneTimeBadge}
+      </button>
 
-      {/* Delete */}
       <button
         onClick={(e) => { e.stopPropagation(); onDelete(); }}
         className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-white/60 transition-colors shrink-0"
-        title="Видалити"
+        title={c.delete}
       >
         <Trash2 className="h-3.5 w-3.5" />
       </button>

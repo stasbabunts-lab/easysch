@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MoreHorizontal, Pencil, Archive, CreditCard, AlertCircle } from "lucide-react";
 import { formatAmount } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 
 interface Student {
   id: string;
@@ -28,7 +29,6 @@ export function StudentActions({
   student,
   hasPaymentDetails,
   bankConnected,
-  /** Teacher's word for a meeting: nominative / genitive / nominative plural. */
   noun = { nom: "заняття", gen: "заняття", plural: "заняття", eachGen: "кожного заняття" },
 }: {
   student: Student;
@@ -36,6 +36,10 @@ export function StudentActions({
   bankConnected: boolean;
   noun?: { nom: string; gen: string; plural: string; eachGen: string };
 }) {
+  const { locale, dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [payDialog, setPayDialog] = useState(false);
   const [editDialog, setEditDialog] = useState(false);
@@ -57,12 +61,12 @@ export function StudentActions({
     setLoading(false);
     if (res.ok) {
       const req = await res.json();
-      const uniqueAmount = formatAmount(req.amountTotal);
-      toast.success(`Запит створено. Скажіть клієнту переказати рівно ${uniqueAmount}`);
+      const uniqueAmount = formatAmount(req.amountTotal, locale);
+      toast.success(`${t.requestCreatedPrefix} ${uniqueAmount}`);
       setPayDialog(false);
       router.refresh();
     } else {
-      toast.error("Помилка створення запиту");
+      toast.error(t.requestCreateError);
     }
   }
 
@@ -81,17 +85,17 @@ export function StudentActions({
     });
     setLoading(false);
     if (res.ok) {
-      toast.success("Дані оновлено");
+      toast.success(t.dataUpdated);
       setEditDialog(false);
       router.refresh();
     } else {
-      toast.error("Помилка");
+      toast.error(c.error);
     }
   }
 
   async function archiveStudent() {
     if (!confirm(
-      `Архівувати клієнта "${student.name}"?\n\nЙого буде приховано зі списків і пікера в розкладі, нагадування припиняться. Уся історія (${noun.plural}, оплати, баланс) збережеться — клієнта можна повернути з архіву.`
+      `${t.archiveConfirm1} "${student.name}"?\n\n${t.archiveConfirm2}${noun.plural}${t.archiveConfirm3}`
     )) return;
     const res = await fetch(`/api/students/${student.id}`, {
       method: "PATCH",
@@ -99,10 +103,10 @@ export function StudentActions({
       body: JSON.stringify({ isArchived: true }),
     });
     if (res.ok) {
-      toast.success("Клієнта архівовано");
+      toast.success(t.archivedToast);
       router.push("/dashboard/students");
     } else {
-      toast.error("Помилка архівування");
+      toast.error(t.archiveError);
     }
   }
 
@@ -113,16 +117,16 @@ export function StudentActions({
         variant="secondary"
         onClick={() => {
           if (!hasPaymentDetails) {
-            toast.error("Спочатку заповніть реквізити для оплати на сторінці «Оплати»");
+            toast.error(t.needDetailsError);
             return;
           }
           setPayDialog(true);
         }}
-        title={!hasPaymentDetails ? "Спочатку заповніть реквізити для оплати" : undefined}
+        title={!hasPaymentDetails ? t.needDetailsTitle : undefined}
       >
         {!hasPaymentDetails && <AlertCircle className="h-4 w-4 mr-2 text-amber-500" />}
         {hasPaymentDetails && <CreditCard className="h-4 w-4 mr-2" />}
-        Запросити оплату
+        {t.requestPaymentBtn}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button size="sm" variant="ghost" />}>
@@ -130,10 +134,10 @@ export function StudentActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => setEditDialog(true)}>
-            <Pencil className="h-4 w-4 mr-2" /> Редагувати
+            <Pencil className="h-4 w-4 mr-2" /> {c.edit}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={archiveStudent}>
-            <Archive className="h-4 w-4 mr-2" /> Архівувати
+            <Archive className="h-4 w-4 mr-2" /> {t.archiveAction}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -141,26 +145,26 @@ export function StudentActions({
       {/* Payment request dialog */}
       <Dialog open={payDialog} onOpenChange={setPayDialog}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Запит оплати</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t.payRequestTitle}</DialogTitle></DialogHeader>
           <form onSubmit={createPaymentRequest} className="space-y-4">
             <p className="text-xs text-muted-foreground bg-muted/50 rounded-lg px-3 py-2">
-              💡 Якщо реквізити заповнені — запит надсилається клієнту автоматично після {noun.eachGen}. Тут можна надіслати позаплановий запит вручну.
+              💡 {t.payRequestHintPrefix} {noun.eachGen}{t.payRequestHintSuffix}
             </p>
             <div className="space-y-2">
-              <Label>Сума</Label>
+              <Label>{t.amountLabel}</Label>
               <Input name="amount" type="number" defaultValue={student.lessonPrice / 100} min="1" step="1" required />
               {bankConnected && (
                 <p className="text-xs text-muted-foreground">
-                  Клієнту призначається унікальна сума (+{student.paymentOffset} коп) для автоматичного розпізнавання.
+                  {t.uniqueOffsetHintPrefix}{student.paymentOffset} {c.kop}{t.uniqueOffsetHintSuffix}
                 </p>
               )}
             </div>
             <div className="space-y-2">
-              <Label>Коментар</Label>
-              <Input name="description" placeholder="За квітень..." />
+              <Label>{t.commentLabel}</Label>
+              <Input name="description" placeholder={t.commentPlaceholder} />
             </div>
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Створюємо..." : "Створити запит"}
+              {loading ? dict.schedule.creating : t.createRequestBtn}
             </Button>
           </form>
         </DialogContent>
@@ -169,21 +173,21 @@ export function StudentActions({
       {/* Edit dialog */}
       <Dialog open={editDialog} onOpenChange={setEditDialog}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Редагувати клієнта</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{t.editClientTitle}</DialogTitle></DialogHeader>
           <form onSubmit={editStudent} className="space-y-4">
             <div className="space-y-2">
-              <Label>Ім&apos;я</Label>
+              <Label>{t.nameLabel}</Label>
               <Input name="name" defaultValue={student.name} required />
             </div>
             <div className="space-y-2">
-              <Label>Ціна {noun.gen}</Label>
+              <Label>{t.priceLabelPrefix} {noun.gen}</Label>
               <Input name="lessonPrice" type="number" defaultValue={student.lessonPrice / 100} required />
             </div>
             <div className="space-y-2">
-              <Label>Нотатки</Label>
+              <Label>{t.notesLabel}</Label>
               <Textarea name="notes" defaultValue={student.notes ?? ""} rows={2} />
             </div>
-            <Button type="submit" className="w-full" disabled={loading}>Зберегти</Button>
+            <Button type="submit" className="w-full" disabled={loading}>{c.save}</Button>
           </form>
         </DialogContent>
       </Dialog>

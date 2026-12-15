@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown, Archive, RotateCcw, Trash2 } from "lucide-react";
 import { formatOffset } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 
 interface ArchivedStudent {
   id: string;
@@ -19,10 +20,13 @@ export function StudentArchive({
   nounGenPl = "занять",
 }: {
   students: ArchivedStudent[];
-  /** Teacher's word for meetings: nominative plural / genitive plural. */
   nounPlural?: string;
   nounGenPl?: string;
 }) {
+  const { dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -38,10 +42,10 @@ export function StudentArchive({
         body: JSON.stringify({ isArchived: false }),
       });
       if (!res.ok) throw new Error();
-      toast.success(`«${s.name}» повернуто з архіву`);
+      toast.success(`«${s.name}» ${t.restoredSuffix}`);
       router.refresh();
     } catch {
-      toast.error("Помилка");
+      toast.error(c.error);
     } finally {
       setBusy(null);
     }
@@ -49,16 +53,16 @@ export function StudentArchive({
 
   async function remove(s: ArchivedStudent) {
     if (!confirm(
-      `Видалити «${s.name}» НАЗАВЖДИ?\n\nБудуть безповоротно стерті всі дані клієнта: проведені ${nounPlural}, оплати, запити та баланс. Відновити буде неможливо.`
+      `${t.deleteForeverConfirm1} «${s.name}» ${t.deleteForeverConfirm2} ${nounPlural}${t.deleteForeverConfirm3}`
     )) return;
     setBusy(s.id);
     try {
       const res = await fetch(`/api/students/${s.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
-      toast.success(`«${s.name}» видалено назавжди`);
+      toast.success(`«${s.name}» ${t.deletedForeverSuffix}`);
       router.refresh();
     } catch {
-      toast.error("Помилка видалення");
+      toast.error(c.deleteError);
     } finally {
       setBusy(null);
     }
@@ -72,7 +76,7 @@ export function StudentArchive({
         className="w-full flex items-center gap-3 px-4 py-3 bg-card hover:bg-muted/40 transition-colors text-left"
       >
         <Archive className="h-4 w-4 text-muted-foreground shrink-0" />
-        <span className="text-sm font-medium flex-1">Архів</span>
+        <span className="text-sm font-medium flex-1">{t.archiveTitle}</span>
         <span className="text-xs text-muted-foreground">{students.length}</span>
         <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform shrink-0 ${open ? "rotate-180" : ""}`} />
       </button>
@@ -93,15 +97,15 @@ export function StudentArchive({
                 disabled={busy === s.id}
                 className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border border-border text-foreground hover:bg-muted transition-colors disabled:opacity-50"
               >
-                <RotateCcw className="h-3.5 w-3.5" /> Повернути
+                <RotateCcw className="h-3.5 w-3.5" /> {t.restoreBtn}
               </button>
               <button
                 onClick={() => remove(s)}
                 disabled={busy === s.id}
-                title="Остаточне видалення — усі дані будуть стерті безповоротно"
+                title={t.deleteForeverTitle}
                 className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border border-destructive/30 text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50"
               >
-                <Trash2 className="h-3.5 w-3.5" /> Видалити
+                <Trash2 className="h-3.5 w-3.5" /> {c.delete}
               </button>
             </div>
           ))}

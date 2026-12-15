@@ -8,6 +8,7 @@ import { UkrsibbankAdapter } from "./ukrsibbank-adapter";
 import { PumbAdapter } from "./pumb-adapter";
 import { PayPalAdapter } from "./paypal-adapter";
 import { decrypt } from "@/lib/encryption";
+import type { Locale } from "@/lib/i18n/types";
 
 function parseCreds(raw: string): Record<string, string> {
   try { return JSON.parse(decrypt(raw)); } catch { return {}; }
@@ -308,3 +309,62 @@ export { ALL_BANK_OPTIONS };
 export const BANK_OPTIONS: BankOption[] = ALL_BANK_OPTIONS.filter((o) =>
   isBankTypeEnabled(o.value)
 );
+
+const MONOBANK_LOCALE: Record<Locale, { label: string; steps: string[] }> = {
+  uk: {
+    label: "Токен API",
+    steps: [
+      "Перейдіть на api.monobank.ua",
+      "Натисніть «Отримати токен»",
+      "Підтвердьте у застосунку Monobank",
+      "Скопіюйте токен та вставте сюди",
+    ],
+  },
+  ru: {
+    label: "Токен API",
+    steps: [
+      "Перейдите на api.monobank.ua",
+      "Нажмите «Получить токен»",
+      "Подтвердите в приложении Monobank",
+      "Скопируйте токен и вставьте сюда",
+    ],
+  },
+  en: {
+    label: "API Token",
+    steps: [
+      "Go to api.monobank.ua",
+      "Click «Get token»",
+      "Confirm in the Monobank app",
+      "Copy the token and paste it here",
+    ],
+  },
+};
+
+export function getBankOptions(locale: Locale = "uk"): BankOption[] {
+  return BANK_OPTIONS.map((opt) => {
+    if (opt.value !== "monobank") return opt;
+    const tr = MONOBANK_LOCALE[locale] ?? MONOBANK_LOCALE.uk;
+    return {
+      ...opt,
+      fields: opt.fields.map((f) =>
+        f.key === "token"
+          ? {
+              ...f,
+              label: tr.label,
+              howToGet: f.howToGet ? { ...f.howToGet, steps: tr.steps } : null,
+            }
+          : f
+      ),
+    };
+  });
+}
+
+export function getBankLabel(bankType: string, locale: Locale = "uk"): string {
+  if (bankType === "privatbank") {
+    return locale === "en" ? "PrivatBank" : locale === "ru" ? "ПриватБанк" : "ПриватБанк";
+  }
+  if (bankType === "pumb") {
+    return locale === "en" ? "PUMB" : "ПУМБ";
+  }
+  return ALL_BANK_OPTIONS.find((b) => b.value === bankType)?.label ?? bankType;
+}

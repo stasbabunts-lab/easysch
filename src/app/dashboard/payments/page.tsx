@@ -5,12 +5,13 @@ import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { formatAmount, formatAmountWhole } from "@/lib/format";
 import Link from "next/link";
 import { RefreshCw, Users, ArrowDownLeft, Check, X, ChevronDown, MessageSquare } from "lucide-react";
 import { GuideButton } from "@/components/layout/GuideButton";
-import { LESSON_NOUNS, DEFAULT_LESSON_NOUN_KEY, resolveLessonNoun } from "@/lib/lesson-noun";
+import { getLessonNouns, DEFAULT_LESSON_NOUN_KEY, resolveLessonNoun } from "@/lib/lesson-noun";
+import { useI18n } from "@/lib/i18n/context";
+import { intlLocale } from "@/lib/i18n/types";
 
 interface ActiveClient {
   id: string;
@@ -37,7 +38,6 @@ interface TxItem {
   confirmedAt: string;
   source: string;
   isIgnored: boolean;
-  /** Why the payment was not credited automatically, if it wasn't. */
   notes?: string | null;
 }
 
@@ -55,12 +55,15 @@ interface BalanceCellProps {
 }
 
 function BalanceCell({ client, onSaved }: BalanceCellProps) {
+  const { locale, dict } = useI18n();
+  const t = dict.payments;
+  const c = dict.common;
+
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Signed effective balance: positive = credit, negative = debt
   const effectiveBalance = client.credit > 0 ? client.credit : -client.debt;
 
   function startEdit() {
@@ -77,10 +80,9 @@ function BalanceCell({ client, onSaved }: BalanceCellProps) {
   async function save() {
     const amount = parseFloat(value.replace(",", "."));
     if (isNaN(amount)) {
-      toast.error("Введіть коректну суму");
+      toast.error(t.invalidAmount);
       return;
     }
-    // Signed: positive = desired credit, negative = desired debt
     const desiredKopecks = Math.round(amount * 100);
     const newAdjustment = desiredKopecks - client.computedBalance;
 
@@ -103,9 +105,9 @@ function BalanceCell({ client, onSaved }: BalanceCellProps) {
       onSaved(updated);
       setEditing(false);
       setValue("");
-      toast.success("Баланс оновлено");
+      toast.success(t.balanceUpdated);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSaving(false);
     }
@@ -130,18 +132,10 @@ function BalanceCell({ client, onSaved }: BalanceCellProps) {
           className="w-28 h-7 text-right text-sm border border-primary rounded px-2 bg-background focus:outline-none focus:ring-1 focus:ring-primary"
           disabled={saving}
         />
-        <button
-          onClick={save}
-          disabled={saving}
-          className="p-1 rounded text-emerald-600 hover:bg-emerald-50 transition-colors"
-        >
+        <button onClick={save} disabled={saving} className="p-1 rounded text-emerald-600 hover:bg-emerald-50 transition-colors">
           <Check className="h-3.5 w-3.5" />
         </button>
-        <button
-          onClick={cancel}
-          disabled={saving}
-          className="p-1 rounded text-muted-foreground hover:bg-muted transition-colors"
-        >
+        <button onClick={cancel} disabled={saving} className="p-1 rounded text-muted-foreground hover:bg-muted transition-colors">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -152,15 +146,15 @@ function BalanceCell({ client, onSaved }: BalanceCellProps) {
     <button
       onClick={startEdit}
       className="w-full text-right group"
-      title="Натисніть щоб змінити (+ залишок / − борг)"
+      title={t.balanceTooltip}
     >
       {client.credit > 0 ? (
         <span className="text-[1.2em] font-semibold leading-none text-emerald-600 group-hover:underline decoration-dashed underline-offset-2">
-          +{formatAmountWhole(client.credit)}
+          +{formatAmountWhole(client.credit, locale)}
         </span>
       ) : client.debt > 0 ? (
         <span className="text-[1.2em] font-semibold leading-none text-destructive group-hover:underline decoration-dashed underline-offset-2">
-          −{formatAmountWhole(client.debt)}
+          −{formatAmountWhole(client.debt, locale)}
         </span>
       ) : (
         <span className="text-muted-foreground/30 group-hover:text-primary group-hover:font-bold transition-colors text-lg leading-none">+</span>
@@ -172,17 +166,15 @@ function BalanceCell({ client, onSaved }: BalanceCellProps) {
 // ── Inline price cell ──────────────────────────────────────────────────────────
 
 function PriceCell({ client, bankConnected, onSaved }: { client: ActiveClient; bankConnected: boolean; onSaved: (updated: ActiveClient) => void }) {
+  const { locale, dict } = useI18n();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // With a bank connected: lessonPrice + offset kopecks (unique sum for auto-match).
-  // Without a bank: keep it round — the offset tail serves no purpose.
   const displayKopecks = bankConnected ? client.lessonPrice + client.offset : client.lessonPrice;
 
   function startEdit() {
-    // Edit only whole part (no offset)
     setValue(String(Math.floor(client.lessonPrice / 100)));
     setEditing(true);
     setTimeout(() => inputRef.current?.select(), 0);
@@ -202,10 +194,10 @@ function PriceCell({ client, bankConnected, onSaved }: { client: ActiveClient; b
       });
       if (!res.ok) throw new Error();
       onSaved({ ...client, lessonPrice: num * 100 });
-      toast.success("Ціну оновлено");
+      toast.success(dict.students.priceUpdated);
       setEditing(false);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(dict.common.saveError);
     } finally {
       setSaving(false);
     }
@@ -241,9 +233,9 @@ function PriceCell({ client, bankConnected, onSaved }: { client: ActiveClient; b
   }
 
   return (
-    <button onClick={startEdit} className="w-full text-right group" title="Натисніть щоб змінити">
+    <button onClick={startEdit} className="w-full text-right group" title={dict.payments.clickToEdit}>
       <span className="font-medium tabular-nums group-hover:underline decoration-dashed underline-offset-2">
-        {formatAmount(displayKopecks)}
+        {formatAmount(displayKopecks, locale)}
       </span>
     </button>
   );
@@ -252,6 +244,7 @@ function PriceCell({ client, bankConnected, onSaved }: { client: ActiveClient; b
 // ── Request cell ──────────────────────────────────────────────────────────────
 
 function RequestCell({ client, onSaved }: { client: ActiveClient; onSaved: (updated: ActiveClient) => void }) {
+  const { locale, dict } = useI18n();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -270,7 +263,6 @@ function RequestCell({ client, onSaved }: { client: ActiveClient; onSaved: (upda
     const amountKopecks = isNaN(amount) || amount <= 0 ? 0 : Math.round(amount * 100);
     setSaving(true);
     try {
-      // Cancel all existing open requests
       await fetch("/api/payments/request", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -285,7 +277,7 @@ function RequestCell({ client, onSaved }: { client: ActiveClient; onSaved: (upda
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
-          toast.error(err.error ?? "Помилка створення запиту");
+          toast.error(err.error ?? dict.students.requestCreateError);
           setSaving(false);
           return;
         }
@@ -294,9 +286,9 @@ function RequestCell({ client, onSaved }: { client: ActiveClient; onSaved: (upda
       onSaved({ ...client, openRequestCount: amountKopecks > 0 ? 1 : 0, openRequestTotal: amountKopecks });
       setEditing(false);
       setValue("");
-      toast.success(amountKopecks > 0 ? "Запит оновлено" : "Запити скасовано");
+      toast.success(amountKopecks > 0 ? dict.payments.requestUpdated : dict.payments.requestsCancelled);
     } catch {
-      toast.error("Помилка");
+      toast.error(dict.common.error);
     } finally {
       setSaving(false);
     }
@@ -332,10 +324,10 @@ function RequestCell({ client, onSaved }: { client: ActiveClient; onSaved: (upda
   }
 
   return (
-    <button onClick={startEdit} className="w-full text-right group" title="Натисніть щоб змінити">
+    <button onClick={startEdit} className="w-full text-right group" title={dict.payments.clickToEdit}>
       {client.openRequestCount > 0 ? (
         <span className="font-semibold text-amber-600 tabular-nums group-hover:underline decoration-dashed underline-offset-2">
-          {formatAmountWhole(client.openRequestTotal)}
+          {formatAmountWhole(client.openRequestTotal, locale)}
           {client.openRequestCount > 1 && (
             <span className="text-xs font-normal text-muted-foreground ml-1">×{client.openRequestCount}</span>
           )}
@@ -350,18 +342,24 @@ function RequestCell({ client, onSaved }: { client: ActiveClient; onSaved: (upda
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function PaymentsPage() {
+  const { locale, dict } = useI18n();
+  const t = dict.payments;
+  const c = dict.common;
+
   const [data, setData] = useState<PaymentsData>({ clients: [], transactions: [], bankConnected: false });
   const [loading, setLoading] = useState(true);
   const [polling, setPolling] = useState(false);
 
-  // ── Message editor state ───────────────────────────────────────────────────
   const [msgOpen, setMsgOpen] = useState(false);
   const [paymentDetails, setPaymentDetails] = useState("");
   const [postLessonNote, setPostLessonNote] = useState("");
   const [lessonNoun, setLessonNoun] = useState(DEFAULT_LESSON_NOUN_KEY);
   const [savingMsg, setSavingMsg] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const noun = resolveLessonNoun(lessonNoun);
+
+  const noun = resolveLessonNoun(lessonNoun, locale);
+  const nounsList = getLessonNouns(locale);
+  const dateLoc = intlLocale(locale);
 
   useEffect(() => {
     fetch("/api/teachers")
@@ -387,9 +385,9 @@ export default function PaymentsPage() {
         body: JSON.stringify({ paymentDetails, postLessonNote, lessonNoun }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Повідомлення збережено");
+      toast.success(t.msgSaved);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSavingMsg(false);
     }
@@ -410,17 +408,16 @@ export default function PaymentsPage() {
   function updateClient(updated: ActiveClient) {
     setData((prev) => ({
       ...prev,
-      clients: prev.clients.map((c) => (c.id === updated.id ? updated : c)),
+      clients: prev.clients.map((cl) => (cl.id === updated.id ? updated : cl)),
     }));
   }
 
   async function toggleIgnore(tx: TxItem) {
     const next = !tx.isIgnored;
-    // Optimistic update
     setData((prev) => ({
       ...prev,
-      transactions: prev.transactions.map((t) =>
-        t.id === tx.id ? { ...t, isIgnored: next } : t
+      transactions: prev.transactions.map((item) =>
+        item.id === tx.id ? { ...item, isIgnored: next } : item
       ),
     }));
     try {
@@ -430,22 +427,20 @@ export default function PaymentsPage() {
         body: JSON.stringify({ isIgnored: next }),
       });
       if (!res.ok) throw new Error();
-      // Reload clients to recalculate balances
       const fresh = await fetch("/api/payments");
       if (fresh.ok) {
         const freshData = await fresh.json();
         setData((prev) => ({ ...prev, clients: freshData.clients }));
       }
-      toast.success(next ? "Транзакція виключена з розрахунків" : "Транзакція відновлена");
+      toast.success(next ? t.txExcluded : t.txRestored);
     } catch {
-      // Revert optimistic update
       setData((prev) => ({
         ...prev,
-        transactions: prev.transactions.map((t) =>
-          t.id === tx.id ? { ...t, isIgnored: !next } : t
+        transactions: prev.transactions.map((item) =>
+          item.id === tx.id ? { ...item, isIgnored: !next } : item
         ),
       }));
-      toast.error("Помилка");
+      toast.error(c.error);
     }
   }
 
@@ -459,9 +454,9 @@ export default function PaymentsPage() {
       });
       const result = await res.json();
       if (result.matched > 0) {
-        toast.success(`Знайдено нових оплат: ${result.matched}`);
+        toast.success(`${t.foundPaymentsPrefix} ${result.matched}`);
       } else {
-        toast.info("Нових оплат не знайдено");
+        toast.info(t.noNewPayments);
       }
       await loadData();
     } finally {
@@ -475,19 +470,17 @@ export default function PaymentsPage() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-
         <div>
-          <h1 className="text-2xl font-bold">Оплати</h1>
+          <h1 className="text-2xl font-bold">{t.title}</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            Баланс клієнтів та історія транзакцій
+            {t.subtitle}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Force an immediate bank poll — only meaningful with a bank API connected */}
           {bankConnected && (
             <Button size="sm" variant="outline" onClick={() => poll()} disabled={polling}>
               <RefreshCw className={`h-4 w-4 mr-2 ${polling ? "animate-spin" : ""}`} />
-              Перевірити
+              {t.checkBtn}
             </Button>
           )}
           <GuideButton />
@@ -497,9 +490,8 @@ export default function PaymentsPage() {
       {/* Warning: no payment details */}
       {settingsLoaded && !paymentDetails && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-          <RefreshCw className="h-4 w-4 text-amber-600 shrink-0 mt-0.5 hidden" />
           <span className="text-sm text-amber-800">
-            ⚠️ Реквізити для оплати не заповнені — клієнти не отримуватимуть повідомлень і ви не зможете створювати запити оплати. Заповніть їх нижче.
+            ⚠️ {t.noDetailsWarning}
           </span>
         </div>
       )}
@@ -513,9 +505,9 @@ export default function PaymentsPage() {
         >
           <MessageSquare className="h-4 w-4 text-muted-foreground shrink-0" />
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium">Повідомлення клієнтам після {noun.gen}</p>
+            <p className="text-sm font-medium">{t.msgEditorPrefix} {noun.gen}</p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Надсилається в Telegram одразу після завершення {noun.gen}
+              {t.msgEditorSubPrefix} {noun.gen}
             </p>
           </div>
           <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform shrink-0 ${msgOpen ? "rotate-180" : ""}`} />
@@ -524,31 +516,27 @@ export default function PaymentsPage() {
         {msgOpen && (
           <div className="border-t border-border/50 bg-card px-5 py-5">
             <form onSubmit={saveMessage} className="space-y-5">
-
-              {/* 4 messages in order */}
               <div className="space-y-2">
-                {/* Msg 1 — fixed text, but the word for "lesson" is editable */}
                 <div className="flex gap-3 items-start">
                   <span className="text-xs text-muted-foreground font-mono mt-2.5 w-4 shrink-0">1</span>
                   <div className="flex-1 rounded-lg bg-muted/50 border border-border/40 px-3 py-2.5 text-sm text-foreground leading-7">
-                    Ви завершили{" "}
+                    {t.msgLine1Before}{" "}
                     <select
                       value={noun.key === "custom" ? lessonNoun : noun.key}
                       onChange={(e) => setLessonNoun(e.target.value)}
-                      title="Слово, яким називати ваші зустрічі — підставляється в усі повідомлення у потрібному відмінку"
+                      title={t.msgNounTitle}
                       className="inline-block rounded-md border border-input bg-white dark:bg-background px-2 py-0.5 text-sm font-semibold text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 align-baseline"
                     >
                       {noun.key === "custom" && <option value={lessonNoun}>{lessonNoun}</option>}
-                      {LESSON_NOUNS.map((n) => (
+                      {nounsList.map((n) => (
                         <option key={n.key} value={n.key}>{n.acc}</option>
                       ))}
                     </select>{" "}
-                    на платформі Easy Schedule, будь ласка, сплатіть{" "}
-                    <span className="font-semibold text-primary">[сума]</span> на рахунок:
+                    {t.msgLine1Mid}{" "}
+                    <span className="font-semibold text-primary">{t.msgLine1Sum}</span> {t.msgLine1After}
                   </div>
                 </div>
 
-                {/* Msg 2 — editable textarea */}
                 <div className="flex gap-3 items-start">
                   <span className="text-xs text-muted-foreground font-mono mt-2.5 w-4 shrink-0">2</span>
                   <textarea
@@ -560,39 +548,37 @@ export default function PaymentsPage() {
                   />
                 </div>
 
-                {/* Msg 3 — "exact sum" line, sent only when a bank API is connected */}
                 <div className="flex gap-3 items-start">
                   <span className="text-xs text-muted-foreground font-mono mt-2.5 w-4 shrink-0">3</span>
                   {bankConnected ? (
                     <div className="flex-1 rounded-lg bg-muted/50 border border-border/40 px-3 py-2.5 text-sm font-bold text-foreground">
-                      Будь ласка, сплачуйте точну суму, щоб система могла розпізнати ваш платіж
+                      {t.msgLine3Text}
                     </div>
                   ) : (
                     <div className="flex-1 rounded-lg bg-muted/20 border border-dashed border-border/50 px-3 py-2.5 text-sm">
                       <span className="text-muted-foreground/60 line-through">
-                        Будь ласка, сплачуйте точну суму, щоб система могла розпізнати ваш платіж
+                        {t.msgLine3Text}
                       </span>
                       <span className="mt-1.5 block text-xs text-amber-700">
-                        Неактивно — підключіть API Monobank у «Налаштування», щоб платежі розпізнавались автоматично за точною сумою.
+                        {t.msgLine3Inactive}
                       </span>
                     </div>
                   )}
                 </div>
 
-                {/* Msg 4 — editable input */}
                 <div className="flex gap-3 items-start">
                   <span className="text-xs text-muted-foreground font-mono mt-2.5 w-4 shrink-0">4</span>
                   <Input
                     value={postLessonNote}
                     onChange={(e) => setPostLessonNote(e.target.value)}
-                    placeholder="Допис за необхідністю (необов'язково)"
+                    placeholder={t.msgLine4Placeholder}
                     className="flex-1 bg-white dark:bg-background"
                   />
                 </div>
               </div>
 
               <Button type="submit" disabled={savingMsg}>
-                {savingMsg ? "Зберігаємо..." : "Зберегти повідомлення"}
+                {savingMsg ? c.saving : t.saveMsgBtn}
               </Button>
             </form>
           </div>
@@ -604,76 +590,74 @@ export default function PaymentsPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-muted-foreground" />
-            <CardTitle className="text-base">Активні клієнти</CardTitle>
+            <CardTitle className="text-base">{t.activeClientsTitle}</CardTitle>
             {!loading && (
               <span className="ml-auto text-xs text-muted-foreground">
                 {clients.length === 1
-                  ? "1 клієнт"
-                  : `${clients.length} клієнтів`}
+                  ? t.oneClient
+                  : `${clients.length} ${t.manyClientsSuffix}`}
               </span>
             )}
           </div>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
-            <p className="text-sm text-muted-foreground px-6 pb-6">Завантажуємо...</p>
+            <p className="text-sm text-muted-foreground px-6 pb-6">{c.loadingEllipsis}</p>
           ) : clients.length === 0 ? (
             <p className="text-sm text-muted-foreground px-6 pb-6">
-              Немає активних клієнтів — додайте клієнта до {noun.genPl} у розкладі.
+              {t.noActivePrefix} {noun.genPl} {t.noActiveSuffix}
             </p>
           ) : (
             <>
-              {/* Mobile: cards */}
               <div className="sm:hidden divide-y divide-border/30">
-                {clients.map((c) => (
-                  <div key={c.id} className="px-4 py-3 space-y-2">
+                {clients.map((cl) => (
+                  <div key={cl.id} className="px-4 py-3 space-y-2">
                     <div className="flex items-center justify-between">
-                      <Link href={`/dashboard/students/${c.id}`} className="font-medium hover:text-primary hover:underline underline-offset-2 transition-colors">{c.name}</Link>
-                      <span className="font-mono text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">{c.offsetFormatted}</span>
+                      <Link href={`/dashboard/students/${cl.id}`} className="font-medium hover:text-primary hover:underline underline-offset-2 transition-colors">{cl.name}</Link>
+                      <span className="font-mono text-xs bg-muted px-2 py-0.5 rounded text-muted-foreground">{cl.offsetFormatted}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
                       <div>
-                        <p className="mb-1">Ціна ✎</p>
-                        <PriceCell client={c} bankConnected={bankConnected} onSaved={updateClient} />
+                        <p className="mb-1">{t.priceCol} ✎</p>
+                        <PriceCell client={cl} bankConnected={bankConnected} onSaved={updateClient} />
                       </div>
                       <div>
-                        <p className="mb-1">Баланс ✎</p>
-                        <BalanceCell client={c} onSaved={updateClient} />
+                        <p className="mb-1">{t.balanceCol} ✎</p>
+                        <BalanceCell client={cl} onSaved={updateClient} />
                       </div>
                       <div>
-                        <p className="mb-1">Запит ✎</p>
-                        <RequestCell client={c} onSaved={updateClient} />
+                        <p className="mb-1">{t.requestShort} ✎</p>
+                        <RequestCell client={cl} onSaved={updateClient} />
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
-              {/* Desktop: table */}
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border/40 bg-muted/30">
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs w-16">ID</th>
-                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">Клієнт</th>
-                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-36">Ціна ✎</th>
-                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-40">Баланс ✎</th>
-                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-40">Запит оплати</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">{t.clientCol}</th>
+                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-36">{t.priceCol} ✎</th>
+                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-40">{t.balanceCol} ✎</th>
+                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-40">{t.requestCol}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {clients.map((c) => (
-                      <tr key={c.id} className="border-b border-border/30 last:border-0 hover:bg-muted/20 transition-colors">
+                    {clients.map((cl) => (
+                      <tr key={cl.id} className="border-b border-border/30 last:border-0 hover:bg-muted/20 transition-colors">
                         <td className="px-4 py-3">
-                          <span className="font-mono text-xs font-semibold bg-muted px-2 py-0.5 rounded text-muted-foreground">{c.offsetFormatted}</span>
+                          <span className="font-mono text-xs font-semibold bg-muted px-2 py-0.5 rounded text-muted-foreground">{cl.offsetFormatted}</span>
                         </td>
                         <td className="px-4 py-3">
-                          <Link href={`/dashboard/students/${c.id}`} className="font-medium hover:text-primary hover:underline underline-offset-2 transition-colors">
-                            {c.name}
+                          <Link href={`/dashboard/students/${cl.id}`} className="font-medium hover:text-primary hover:underline underline-offset-2 transition-colors">
+                            {cl.name}
                           </Link>
                         </td>
-                        <td className="px-4 py-3"><PriceCell client={c} bankConnected={bankConnected} onSaved={updateClient} /></td>
-                        <td className="px-4 py-3"><BalanceCell client={c} onSaved={updateClient} /></td>
-                        <td className="px-4 py-3"><RequestCell client={c} onSaved={updateClient} /></td>
+                        <td className="px-4 py-3"><PriceCell client={cl} bankConnected={bankConnected} onSaved={updateClient} /></td>
+                        <td className="px-4 py-3"><BalanceCell client={cl} onSaved={updateClient} /></td>
+                        <td className="px-4 py-3"><RequestCell client={cl} onSaved={updateClient} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -689,19 +673,18 @@ export default function PaymentsPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <ArrowDownLeft className="h-4 w-4 text-muted-foreground" />
-            <CardTitle className="text-base">Історія транзакцій</CardTitle>
+            <CardTitle className="text-base">{t.txTitle}</CardTitle>
           </div>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
-            <p className="text-sm text-muted-foreground px-6 pb-6">Завантажуємо...</p>
+            <p className="text-sm text-muted-foreground px-6 pb-6">{c.loadingEllipsis}</p>
           ) : transactions.length === 0 ? (
             <p className="text-sm text-muted-foreground px-6 pb-6">
-              Транзакцій поки немає.
+              {t.noTx}
             </p>
           ) : (
             <>
-              {/* Mobile: cards */}
               <div className="sm:hidden divide-y divide-border/30">
                 {transactions.map((tx) => (
                   <div key={tx.id} className={`px-4 py-3 flex items-center justify-between gap-3 ${tx.isIgnored ? "opacity-50" : ""}`}>
@@ -709,31 +692,30 @@ export default function PaymentsPage() {
                       <p className={`text-sm font-medium truncate ${tx.isIgnored ? "line-through text-muted-foreground" : ""}`}>{tx.studentName}</p>
                       {tx.isIgnored && tx.notes && <p className="text-xs text-amber-600">{tx.notes}</p>}
                       <p className="text-xs text-muted-foreground tabular-nums">
-                        {new Date(tx.confirmedAt).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {new Date(tx.confirmedAt).toLocaleString(dateLoc, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className={`text-sm font-semibold ${tx.isIgnored ? "text-muted-foreground" : "text-emerald-600"}`}>
-                        +{formatAmount(tx.amountReal)}
+                        +{formatAmount(tx.amountReal, locale)}
                       </span>
                       <button
                         onClick={() => toggleIgnore(tx)}
                         className={`text-xs px-2 py-1 rounded-md transition-colors whitespace-nowrap border ${tx.isIgnored ? "text-emerald-600 border-emerald-200 hover:bg-emerald-50" : "text-muted-foreground border-border hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5"}`}
                       >
-                        {tx.isIgnored ? "відновити" : "не оплата"}
+                        {tx.isIgnored ? t.restoreTx : t.notPaymentTx}
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
-              {/* Desktop: table */}
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border/40 bg-muted/30">
-                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">Дата і час</th>
-                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">Клієнт</th>
-                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-36">Сума</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">{t.dateTimeCol}</th>
+                      <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">{t.clientCol}</th>
+                      <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-36">{t.amountCol}</th>
                       <th className="px-4 py-2.5 w-24" />
                     </tr>
                   </thead>
@@ -741,21 +723,21 @@ export default function PaymentsPage() {
                     {transactions.map((tx) => (
                       <tr key={tx.id} className={`border-b border-border/30 last:border-0 transition-colors ${tx.isIgnored ? "bg-muted/30 opacity-60 hover:opacity-80" : "hover:bg-muted/20"}`}>
                         <td className="px-4 py-3 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                          {new Date(tx.confirmedAt).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                          {new Date(tx.confirmedAt).toLocaleString(dateLoc, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
                         </td>
                         <td className="px-4 py-3">
                           <span className={`font-medium ${tx.isIgnored ? "line-through text-muted-foreground" : ""}`}>{tx.studentName}</span>
                           {tx.isIgnored && tx.notes && <p className="text-xs text-amber-600 mt-0.5">{tx.notes}</p>}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className={`font-semibold ${tx.isIgnored ? "text-muted-foreground" : "text-emerald-600"}`}>+{formatAmount(tx.amountReal)}</span>
+                          <span className={`font-semibold ${tx.isIgnored ? "text-muted-foreground" : "text-emerald-600"}`}>+{formatAmount(tx.amountReal, locale)}</span>
                         </td>
                         <td className="px-3 py-3 text-right">
                           <button
                             onClick={() => toggleIgnore(tx)}
                             className={`text-xs px-2 py-1 rounded-md transition-colors border whitespace-nowrap ${tx.isIgnored ? "text-emerald-600 border-emerald-200 hover:bg-emerald-50" : "text-muted-foreground border-border hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5"}`}
                           >
-                            {tx.isIgnored ? "відновити" : "не оплата"}
+                            {tx.isIgnored ? t.restoreTx : t.notPaymentTx}
                           </button>
                         </td>
                       </tr>

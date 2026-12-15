@@ -10,28 +10,37 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Mail, Copy, Check, Send } from "lucide-react";
+import { useI18n } from "@/lib/i18n/context";
+import { getDict } from "@/lib/i18n/dictionaries";
+import type { Locale } from "@/lib/i18n/types";
 
 const BOT_USERNAME = "EasySchBot";
 
-export function inviteMessage(code: string, nounPlural = "заняття") {
+export function inviteMessage(code: string, nounPlural = "заняття", locale: Locale = "uk") {
+  const t = getDict(locale).students;
   return (
-    `Підключіться до бота, щоб отримувати нагадування про ${nounPlural} та реквізити для оплат:\n` +
+    `${t.inviteMsgLine1Prefix} ${nounPlural} ${t.inviteMsgLine1Suffix}\n` +
     `https://t.me/${BOT_USERNAME}?start=${code}\n\n` +
-    `Або відкрийте @${BOT_USERNAME} і надішліть команду: /start ${code}`
+    `${t.inviteMsgLine3Prefix} @${BOT_USERNAME} ${t.inviteMsgLine3Suffix} /start ${code}`
   );
 }
 
 /** Bright, unmistakable "forward this to the client" block. */
 export function StudentInviteBody({ code, nounPlural = "заняття" }: { code: string; nounPlural?: string }) {
+  const { locale, dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
   const [copied, setCopied] = useState(false);
+
+  const msg = inviteMessage(code, nounPlural, locale);
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(inviteMessage(code, nounPlural));
+      await navigator.clipboard.writeText(msg);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("Не вдалося скопіювати");
+      toast.error(c.copyError);
     }
   }
 
@@ -40,22 +49,21 @@ export function StudentInviteBody({ code, nounPlural = "заняття" }: { cod
       <div className="flex items-start gap-2 rounded-lg bg-primary/10 border border-primary/30 px-3 py-2.5">
         <Send className="h-4 w-4 text-primary shrink-0 mt-0.5" />
         <p className="text-sm font-semibold text-foreground">
-          Перешліть це повідомлення клієнту — воно для нього, а не для вас.
-          Не вводьте код самі.
+          {t.inviteAlert}
         </p>
       </div>
 
       <div className="rounded-xl border-2 border-primary/40 bg-card px-4 py-3">
         <p className="text-sm leading-relaxed whitespace-pre-line text-foreground">
-          {inviteMessage(code, nounPlural)}
+          {msg}
         </p>
       </div>
 
       <Button onClick={copy} className="w-full">
         {copied ? (
-          <><Check className="h-4 w-4 mr-2" /> Скопійовано</>
+          <><Check className="h-4 w-4 mr-2" /> {c.copied}</>
         ) : (
-          <><Copy className="h-4 w-4 mr-2" /> Скопіювати повідомлення</>
+          <><Copy className="h-4 w-4 mr-2" /> {t.inviteCopyBtn}</>
         )}
       </Button>
     </div>
@@ -64,6 +72,8 @@ export function StudentInviteBody({ code, nounPlural = "заняття" }: { cod
 
 /** Envelope button (for the client list) that re-opens the invite message. */
 export function StudentInviteButton({ name, code, nounPlural = "заняття" }: { name: string; code: string; nounPlural?: string }) {
+  const { dict } = useI18n();
+  const t = dict.students;
   const [open, setOpen] = useState(false);
 
   return (
@@ -75,8 +85,8 @@ export function StudentInviteButton({ name, code, nounPlural = "заняття" 
           setOpen(true);
         }}
         className="flex items-center justify-center h-7 w-7 rounded-md text-primary bg-primary/8 hover:bg-primary/15 transition-colors shrink-0"
-        title="Повідомлення для підключення клієнта"
-        aria-label="Повідомлення для підключення клієнта"
+        title={t.inviteBtnTitle}
+        aria-label={t.inviteBtnTitle}
       >
         <Mail className="h-3.5 w-3.5" />
       </button>
@@ -86,7 +96,7 @@ export function StudentInviteButton({ name, code, nounPlural = "заняття" 
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Mail className="h-5 w-5 text-primary" />
-              Підключення: {name}
+              {t.inviteDialogPrefix} {name}
             </DialogTitle>
           </DialogHeader>
           <StudentInviteBody code={code} nounPlural={nounPlural} />

@@ -5,8 +5,10 @@ import { Badge } from "@/components/ui/badge";
 import { formatAmount } from "@/lib/payment-offset";
 import { kyivNow } from "@/lib/time";
 import { CalendarDays, Users, CreditCard, TrendingUp, Clock, Bell } from "lucide-react";
-import { LABELS } from "@/lib/labels";
 import { resolveLessonNoun, cap } from "@/lib/lesson-noun";
+import { daysWord } from "@/lib/recurrence-label";
+import { intlLocale, normalizeLocale, type Locale } from "@/lib/i18n/types";
+import { getDict } from "@/lib/i18n/dictionaries";
 import Link from "next/link";
 import { NotificationLog } from "@/components/dashboard/NotificationLog";
 import { ReminderWidget } from "@/components/dashboard/ReminderWidget";
@@ -15,17 +17,17 @@ import { GuideButton } from "@/components/layout/GuideButton";
 // Lesson.scheduledAt stores the slot's wall-clock time as UTC (built from the
 // "HH:MM" string on a UTC server), so format it back in UTC to echo that exact
 // wall-clock time. Using a real timezone here would shift it by the offset (+3h).
-function formatDateTime(date: Date) {
-  return date.toLocaleString("uk-UA", {
+function formatDateTime(date: Date, locale: Locale) {
+  return date.toLocaleString(intlLocale(locale), {
     weekday: "short",
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
     timeZone: "UTC",
   });
 }
-
 
 interface StatCardProps {
   label: string;
@@ -53,21 +55,15 @@ function StatCard({ label, value, icon: Icon, color, iconBg }: StatCardProps) {
   );
 }
 
-function daysLabel(n: number) {
-  const abs = Math.abs(n);
-  if (abs % 10 === 1 && abs % 100 !== 11) return "день";
-  if ([2, 3, 4].includes(abs % 10) && ![12, 13, 14].includes(abs % 100)) return "дні";
-  return "днів";
-}
-
-function SubscriptionPill({ expiresAt }: { expiresAt: Date | null }) {
+function SubscriptionPill({ expiresAt, locale }: { expiresAt: Date | null; locale: Locale }) {
   if (!expiresAt) return null;
 
+  const t = getDict(locale).dashboard;
   const now = new Date();
   const daysLeft = Math.ceil((expiresAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
   const expired = daysLeft <= 0;
 
-  const expiryStr = expiresAt.toLocaleDateString("uk-UA", {
+  const expiryStr = expiresAt.toLocaleDateString(intlLocale(locale), {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -83,11 +79,11 @@ function SubscriptionPill({ expiresAt }: { expiresAt: Date | null }) {
   return (
     <Link
       href="/subscribe"
-      title={expired ? "Підписка закінчилась" : `Підписка активна до ${expiryStr}`}
+      title={expired ? t.subExpired : `${t.subActiveUntil} ${expiryStr}`}
       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${cls}`}
     >
       <Clock className="h-3.5 w-3.5 shrink-0" />
-      {expired ? "Підписка закінчилась" : `${daysLeft} ${daysLabel(daysLeft)}`}
+      {expired ? t.subExpired : `${daysLeft} ${daysWord(daysLeft, locale)}`}
     </Link>
   );
 }
@@ -106,7 +102,7 @@ export default async function DashboardPage() {
   const [teacher, upcomingLessons, studentCount, studentsForDebt, reminders, recentNotifs] = await Promise.all([
     prisma.teacher.findUnique({
       where: { id: teacherId },
-      select: { subscriptionExpiresAt: true, telegramChatId: true, lessonNoun: true },
+      select: { subscriptionExpiresAt: true, telegramChatId: true, lessonNoun: true, locale: true },
     }),
     prisma.lesson.findMany({
       where: { teacherId, scheduledAt: { gte: now }, status: { not: "CANCELLED" } },
@@ -146,6 +142,10 @@ export default async function DashboardPage() {
     }),
   ]);
 
+  const locale = normalizeLocale(teacher?.locale);
+  const dict = getDict(locale);
+  const t = dict.dashboard;
+
   const totalDebt = studentsForDebt.reduce((sum, s) => {
     const totalOwed = s.slots.length * s.lessonPrice;
     const totalPaid = s.payments.reduce((p, pay) => p + pay.amountReceived - s.paymentOffset, 0);
@@ -157,43 +157,47 @@ export default async function DashboardPage() {
     (l) => l.scheduledAt.toDateString() === now.toDateString()
   ).length;
 
-  const noun = resolveLessonNoun(teacher?.lessonNoun);
+  const noun = resolveLessonNoun(teacher?.lessonNoun, locale);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            Вітаємо, {session.user.name?.split(" ")[0]}
+            {t.greeting}, {session.user.name?.split(" ")[0]}
           </h1>
           <p className="text-muted-foreground text-sm mt-1">
-            Код для клієнтів:{" "}
+            {t.clientCode}{" "}
             <span className="font-mono font-semibold text-primary bg-primary/8 px-1.5 py-0.5 rounded text-xs">
               {session.user.teacherCode}
             </span>
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <SubscriptionPill expiresAt={teacher?.subscriptionExpiresAt ?? null} />
+          <SubscriptionPill expiresAt={teacher?.subscriptionExpiresAt ?? null} locale={locale} />
           <GuideButton />
         </div>
       </div>
 
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <StatCard label={LABELS.students} value={studentCount} icon={Users} color="text-violet-600" iconBg="bg-violet-50" />
-        <StatCard label={`${cap(noun.genPl)} сьогодні`} value={todayLessons} icon={CalendarDays} color="text-blue-600" iconBg="bg-blue-50" />
-        <StatCard label="Очікує оплат" value={formatAmount(totalDebt)} icon={CreditCard} color="text-amber-600" iconBg="bg-amber-50" />
-        <StatCard label="Найближчий клієнт" value={upcomingLessons[0]?.student.name.split(" ")[0] ?? "—"} icon={TrendingUp} color="text-emerald-600" iconBg="bg-emerald-50" />
+        <StatCard label={dict.nav.students} value={studentCount} icon={Users} color="text-violet-600" iconBg="bg-violet-50" />
+        <StatCard label={`${cap(noun.genPl)} ${t.statTodaySuffix}`} value={todayLessons} icon={CalendarDays} color="text-blue-600" iconBg="bg-blue-50" />
+        <StatCard label={t.statAwaitingPayments} value={formatAmount(totalDebt, locale)} icon={CreditCard} color="text-amber-600" iconBg="bg-amber-50" />
+        <StatCard label={t.statNextClient} value={upcomingLessons[0]?.student.name.split(" ")[0] ?? "—"} icon={TrendingUp} color="text-emerald-600" iconBg="bg-emerald-50" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="border-border/60 shadow-sm">
           <CardHeader className="pb-3 border-b border-border/50">
-            <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Найближчі {noun.plural}</CardTitle>
+            <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+              {t.upcomingPrefix} {noun.plural}
+            </CardTitle>
           </CardHeader>
           <CardContent className="pt-4">
             {upcomingLessons.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-4 text-center">Немає запланованих {noun.genPl}</p>
+              <p className="text-sm text-muted-foreground py-4 text-center">
+                {t.noUpcomingPrefix} {noun.genPl}
+              </p>
             ) : (
               <div className="space-y-1">
                 {upcomingLessons.map((l) => (
@@ -204,10 +208,12 @@ export default async function DashboardPage() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{l.student.name}</p>
-                        <p className="text-xs text-muted-foreground">{formatDateTime(l.scheduledAt)}</p>
+                        <p className="text-xs text-muted-foreground">{formatDateTime(l.scheduledAt, locale)}</p>
                       </div>
                     </div>
-                    <Badge variant="secondary" className="text-xs shrink-0 ml-2">{l.durationMin} хв</Badge>
+                    <Badge variant="secondary" className="text-xs shrink-0 ml-2">
+                      {l.durationMin} {dict.common.minShort}
+                    </Badge>
                   </div>
                 ))}
               </div>
@@ -219,7 +225,9 @@ export default async function DashboardPage() {
           <CardHeader className="pb-3 border-b border-border/50">
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-muted-foreground" />
-              <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">Нагадування (в боті)</CardTitle>
+              <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
+                {t.remindersTitle}
+              </CardTitle>
             </div>
           </CardHeader>
           <CardContent className="pt-4">
@@ -237,7 +245,7 @@ export default async function DashboardPage() {
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-muted-foreground" />
             <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-              Сповіщення учням
+              {t.notifsTitle}
             </CardTitle>
           </div>
         </CardHeader>

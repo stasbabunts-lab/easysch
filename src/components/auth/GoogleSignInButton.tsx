@@ -6,12 +6,14 @@ import { useRouter } from "next/navigation";
 import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
 import { firebaseAuth } from "@/lib/firebase/client";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n/context";
 
 interface Props {
   onError?: (msg: string) => void;
 }
 
 export function GoogleSignInButton({ onError }: Props) {
+  const { dict } = useI18n();
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
@@ -29,7 +31,7 @@ export function GoogleSignInButton({ onError }: Props) {
       });
 
       if (res?.error) {
-        onError?.("Помилка входу через Google. Спробуйте ще раз.");
+        onError?.(dict.login.errorAuth);
       } else {
         router.push("/dashboard");
       }
@@ -38,7 +40,7 @@ export function GoogleSignInButton({ onError }: Props) {
       if (msg === "auth/popup-closed-by-user" || msg === "auth/cancelled-popup-request") {
         // user just closed popup — not an error
       } else {
-        onError?.("Не вдалося відкрити вікно Google. Перевірте налаштування браузера.");
+        onError?.(dict.login.errorPopup);
       }
     } finally {
       setLoading(false);
@@ -72,7 +74,7 @@ export function GoogleSignInButton({ onError }: Props) {
           fill="#EA4335"
         />
       </svg>
-      {loading ? "Завантаження..." : "Продовжити з Google"}
+      {loading ? dict.common.loading : dict.login.googleBtn}
     </Button>
   );
 }

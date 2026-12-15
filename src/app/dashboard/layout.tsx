@@ -5,6 +5,8 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { SubscriptionBanner } from "@/components/layout/SubscriptionBanner";
 import { FirstVisitGuide } from "@/components/layout/FirstVisitGuide";
+import { I18nProvider } from "@/lib/i18n/context";
+import { normalizeLocale } from "@/lib/i18n/types";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -12,7 +14,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const teacher = await prisma.teacher.findUnique({
     where: { id: session.user.id },
-    select: { subscriptionExpiresAt: true },
+    select: { subscriptionExpiresAt: true, locale: true },
   });
 
   const now = new Date();
@@ -25,21 +27,25 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Hard block if expired
   if (isExpired) redirect("/subscription-expired");
 
+  const locale = normalizeLocale(teacher?.locale);
+
   return (
-    <div className="flex h-screen overflow-hidden">
-      <FirstVisitGuide />
-      <div className="hidden md:flex">
-        <Sidebar />
-      </div>
-      <main className="flex-1 overflow-y-auto">
-        {daysLeft !== null && daysLeft <= 7 && (
-          <SubscriptionBanner daysLeft={daysLeft} />
-        )}
-        <div className="mx-auto max-w-5xl px-4 py-5 md:px-8 md:py-8 pb-20 md:pb-8">
-          {children}
+    <I18nProvider initialLocale={locale}>
+      <div className="flex h-screen overflow-hidden">
+        <FirstVisitGuide />
+        <div className="hidden md:flex">
+          <Sidebar />
         </div>
-      </main>
-      <MobileNav />
-    </div>
+        <main className="flex-1 overflow-y-auto">
+          {daysLeft !== null && daysLeft <= 7 && (
+            <SubscriptionBanner daysLeft={daysLeft} locale={locale} />
+          )}
+          <div className="mx-auto max-w-5xl px-4 py-5 md:px-8 md:py-8 pb-20 md:pb-8">
+            {children}
+          </div>
+        </main>
+        <MobileNav />
+      </div>
+    </I18nProvider>
   );
 }

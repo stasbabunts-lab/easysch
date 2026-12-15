@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { Copy, Check } from "lucide-react";
+import { useI18n } from "@/lib/i18n/context";
 
 export function StudentCodeBadge({ code }: { code: string }) {
+  const { dict } = useI18n();
   const [copied, setCopied] = useState(false);
 
   function handleCopy(e: React.MouseEvent) {
@@ -19,7 +21,7 @@ export function StudentCodeBadge({ code }: { code: string }) {
     <button
       onClick={handleCopy}
       className="flex items-center gap-1.5 font-mono text-xs font-semibold text-primary bg-primary/8 pl-2.5 pr-2 py-1 rounded tracking-wider hover:bg-primary/15 transition-colors cursor-pointer"
-      title="Скопіювати код"
+      title={dict.students.codeCopyTitle}
     >
       {code}
       {copied ? (

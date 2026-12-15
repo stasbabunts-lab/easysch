@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle, Clock, Copy, MessageCircle, RefreshCw, XCircle } from "lucide-react";
+import { useI18n } from "@/lib/i18n/context";
 
 type Status = "loading" | "PENDING" | "CONFIRMED" | "EXPIRED" | "error";
 
@@ -15,7 +16,6 @@ interface PendingData {
 }
 
 function formatUah(kopecks: number) {
-  // e.g. 8003 → "80.03"
   const uah = Math.floor(kopecks / 100);
   const kop = kopecks % 100;
   return `${uah}.${String(kop).padStart(2, "0")}`;
@@ -28,6 +28,10 @@ function formatTimer(seconds: number) {
 }
 
 function PayContent() {
+  const { dict } = useI18n();
+  const t = dict.subscribe;
+  const c = dict.common;
+
   const searchParams = useSearchParams();
   const router = useRouter();
   const paymentId = searchParams.get("id");
@@ -103,7 +107,6 @@ function PayContent() {
     });
   }
 
-  // ── CONFIRMED ─────────────────────────────────────────────────────────
   if (status === "CONFIRMED") {
     return (
       <div className="max-w-md mx-auto py-16 px-4 text-center space-y-4">
@@ -112,19 +115,18 @@ function PayContent() {
             <CheckCircle className="h-10 w-10 text-emerald-500" />
           </div>
         </div>
-        <h1 className="text-2xl font-bold">Оплату отримано!</h1>
-        <p className="text-muted-foreground">Підписку успішно продовжено.</p>
+        <h1 className="text-2xl font-bold">{t.confirmedTitle}</h1>
+        <p className="text-muted-foreground">{t.confirmedDesc}</p>
         <button
           onClick={() => router.push("/dashboard")}
           className="mt-4 w-full bg-primary text-primary-foreground font-semibold py-3 rounded-xl hover:bg-primary/90 transition-colors"
         >
-          До головної
+          {t.toHome}
         </button>
       </div>
     );
   }
 
-  // ── EXPIRED ───────────────────────────────────────────────────────────
   if (status === "EXPIRED") {
     return (
       <div className="max-w-md mx-auto py-16 px-4 text-center space-y-4">
@@ -133,17 +135,17 @@ function PayContent() {
             <XCircle className="h-10 w-10 text-muted-foreground" />
           </div>
         </div>
-        <h1 className="text-2xl font-bold">Час вийшов</h1>
+        <h1 className="text-2xl font-bold">{t.expiredPayTitle}</h1>
         <p className="text-muted-foreground text-sm">
-          Платіж не надійшов протягом 10 хвилин.
-          {data?.telegramLink && " Якщо ви вже оплатили — зверніться до підтримки."}
+          {t.expiredPayDesc}
+          {data?.telegramLink && ` ${t.expiredPaySupport}`}
         </p>
         <div className="flex flex-col gap-2 pt-2">
           <Link
             href="/subscribe/amount"
             className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground font-semibold py-3 rounded-xl hover:bg-primary/90 transition-colors"
           >
-            <RefreshCw className="h-4 w-4" /> Спробувати знову
+            <RefreshCw className="h-4 w-4" /> {t.tryAgain}
           </Link>
           {data?.telegramLink && (
             <div className="space-y-1.5">
@@ -153,10 +155,10 @@ function PayContent() {
                 rel="noopener noreferrer"
                 className="w-full flex items-center justify-center gap-2 border border-border rounded-xl py-3 text-sm font-medium hover:bg-muted/50 transition-colors"
               >
-                <MessageCircle className="h-4 w-4" /> Звернутися до підтримки
+                <MessageCircle className="h-4 w-4" /> {t.contactSupport}
               </a>
               <p className="text-center text-xs text-muted-foreground">
-                У боті надішліть команду{" "}
+                {t.supportBotHint}{" "}
                 <code className="rounded bg-muted px-1 py-0.5 font-mono">/support</code>
               </p>
             </div>
@@ -166,28 +168,26 @@ function PayContent() {
     );
   }
 
-  // ── ERROR ─────────────────────────────────────────────────────────────
   if (status === "error") {
     return (
       <div className="max-w-md mx-auto py-16 px-4 text-center space-y-4">
-        <p className="text-muted-foreground">Щось пішло не так.</p>
+        <p className="text-muted-foreground">{t.somethingWrong}</p>
         <Link href="/subscribe/amount" className="text-primary hover:underline text-sm">
-          Спробувати ще раз
+          {t.tryAgainLink}
         </Link>
       </div>
     );
   }
 
-  // ── LOADING / PENDING ─────────────────────────────────────────────────
   const amountStr = data ? formatUah(data.amountTotal) : null;
   const timerDanger = secondsLeft < 60;
 
   return (
     <div className="max-w-md mx-auto py-10 px-4 space-y-4">
       <div>
-        <h1 className="text-2xl font-bold">Оплата підписки</h1>
+        <h1 className="text-2xl font-bold">{t.payTitle}</h1>
         <p className="text-muted-foreground text-sm mt-1">
-          Переведіть точну суму на картку нижче
+          {t.paySubtitle}
         </p>
       </div>
 
@@ -198,7 +198,7 @@ function PayContent() {
         <div className="flex items-center gap-2">
           <Clock className={`h-4 w-4 ${timerDanger ? "text-red-500" : "text-amber-600"}`} />
           <span className={`text-sm font-medium ${timerDanger ? "text-red-600" : "text-amber-700"}`}>
-            Час на оплату
+            {t.payTimerLabel}
           </span>
         </div>
         <span className={`text-xl font-bold font-mono ${timerDanger ? "text-red-600" : "text-amber-700"}`}>
@@ -208,19 +208,18 @@ function PayContent() {
 
       {/* Amount + card */}
       <div className="rounded-xl border border-border/60 bg-card px-5 py-5 space-y-5">
-        {/* Amount */}
         <div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">Сума до сплати</p>
+          <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">{t.amountToPay}</p>
           {amountStr ? (
             <div className="flex items-baseline gap-2">
               <span className="text-5xl font-bold tabular-nums">{amountStr}</span>
-              <span className="text-2xl font-semibold text-muted-foreground">грн</span>
+              <span className="text-2xl font-semibold text-muted-foreground">{c.uah}</span>
               <button
                 onClick={() => copy(amountStr, setCopiedAmount)}
                 className="ml-auto flex items-center gap-1 text-xs text-primary hover:underline"
               >
                 <Copy className="h-3.5 w-3.5" />
-                {copiedAmount ? "Скопійовано" : "Копіювати"}
+                {copiedAmount ? c.copied : c.copy}
               </button>
             </div>
           ) : (
@@ -229,14 +228,13 @@ function PayContent() {
             </div>
           )}
           <p className="text-sm font-semibold text-amber-600 mt-2">
-            ⚠️ Переводьте точну суму
+            ⚠️ {t.exactSumWarning}
           </p>
         </div>
 
-        {/* Card */}
         {data?.cardNumber && (
           <div className="border-t border-border/50 pt-4">
-            <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">Картка отримувача</p>
+            <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">{t.recipientCard}</p>
             <div className="flex items-center justify-between gap-3">
               <span className="font-mono font-semibold text-xl tracking-wider">{data.cardNumber}</span>
               <button
@@ -244,23 +242,21 @@ function PayContent() {
                 className="flex items-center gap-1 text-xs text-primary hover:underline shrink-0"
               >
                 <Copy className="h-3.5 w-3.5" />
-                {copiedCard ? "Скопійовано" : "Копіювати"}
+                {copiedCard ? c.copied : c.copy}
               </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Polling indicator */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="relative flex h-2 w-2">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
           <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
         </span>
-        Перевіряємо надходження автоматично
+        {t.autoChecking}
       </div>
 
-      {/* Help */}
       {data?.telegramLink && (
         <div className="space-y-1.5">
           <a
@@ -270,10 +266,10 @@ function PayContent() {
             className="w-full flex items-center justify-center gap-2 border border-border rounded-xl py-2.5 text-sm font-medium hover:bg-muted/50 transition-colors"
           >
             <MessageCircle className="h-4 w-4" />
-            Звернутися до підтримки
+            {t.contactSupport}
           </a>
           <p className="text-center text-xs text-muted-foreground">
-            У боті надішліть команду{" "}
+            {t.supportBotHint}{" "}
             <code className="rounded bg-muted px-1 py-0.5 font-mono">/support</code>
           </p>
         </div>
@@ -282,9 +278,18 @@ function PayContent() {
   );
 }
 
+function PayFallback() {
+  const { dict } = useI18n();
+  return (
+    <div className="max-w-md mx-auto py-16 px-4 text-center text-muted-foreground text-sm">
+      {dict.common.loading}
+    </div>
+  );
+}
+
 export default function SubscribePayPage() {
   return (
-    <Suspense fallback={<div className="max-w-md mx-auto py-16 px-4 text-center text-muted-foreground text-sm">Завантаження...</div>}>
+    <Suspense fallback={<PayFallback />}>
       <PayContent />
     </Suspense>
   );

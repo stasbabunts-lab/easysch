@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Calendar } from "lucide-react";
+import { useI18n } from "@/lib/i18n/context";
 
 // Always-DD.MM.YYYY date field. Replaces native <input type="date">, whose
 // display follows the browser locale (MM/DD/YYYY on en-US). The value emitted to
@@ -51,6 +52,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
   { value, defaultValue, onChange, name, id, required, disabled, className },
   ref
 ) {
+  const { dict } = useI18n();
   const controlled = value !== undefined;
   const [text, setText] = useState(() => isoToDisplay(value ?? defaultValue ?? ""));
   // Last ISO we emitted upward. When `value` comes back equal to it, it's our own
@@ -93,7 +95,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
           id={id}
           type="text"
           inputMode="numeric"
-          placeholder="ДД.ММ.РРРР"
+          placeholder={dict.common.datePlaceholder}
           maxLength={10}
           required={required}
           disabled={disabled}
@@ -122,7 +124,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
           tabIndex={-1}
           disabled={disabled}
           onClick={openPicker}
-          aria-label="Відкрити календар"
+          aria-label={dict.common.openCalendar}
           className="absolute inset-y-0 right-0 flex items-center px-2.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
         >
           <Calendar className="h-4 w-4" />

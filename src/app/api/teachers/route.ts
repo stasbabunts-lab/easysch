@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { normalizeLessonNounInput } from "@/lib/lesson-noun";
+import { isLocale, LOCALE_COOKIE, normalizeLocale } from "@/lib/i18n/types";
 
 // Email registration is disabled — use Google sign-in
 export async function POST() {
@@ -14,7 +15,7 @@ export async function PATCH(req: NextRequest) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await req.json();
-  const { teacherReminderMinutes, studentReminderMinutes, name, displayName, paymentDetails, postLessonNote, lessonNoun, telegramUsername, phone, paymentMinAmount, paymentMaxAmount, alias, weekStartsMonday, showStudentPhone } = body;
+  const { teacherReminderMinutes, studentReminderMinutes, name, displayName, paymentDetails, postLessonNote, lessonNoun, telegramUsername, phone, paymentMinAmount, paymentMaxAmount, alias, weekStartsMonday, showStudentPhone, locale, publicLocale } = body;
 
   const data: Record<string, string | number | boolean | null> = {};
 
@@ -44,16 +45,42 @@ export async function PATCH(req: NextRequest) {
   if (alias !== undefined) {
     const cleaned = alias?.trim().toLowerCase().replace(/[^a-z0-9-]/g, "") || null;
     if (cleaned && cleaned.length < 3) {
-      return NextResponse.json({ error: "Аліас має бути не менше 3 символів" }, { status: 400 });
+      const current = await prisma.teacher.findUnique({ where: { id: session.user.id }, select: { locale: true } });
+      const loc = normalizeLocale(current?.locale);
+      const msg =
+        loc === "en"
+          ? "Alias must be at least 3 characters"
+          : loc === "ru"
+            ? "Алиас должен быть не короче 3 символов"
+            : "Аліас має бути не менше 3 символів";
+      return NextResponse.json({ error: msg }, { status: 400 });
     }
     if (cleaned) {
       const existing = await prisma.teacher.findFirst({ where: { alias: cleaned, NOT: { id: session.user.id } } });
-      if (existing) return NextResponse.json({ error: "Цей аліас вже зайнятий" }, { status: 409 });
+      if (existing) {
+        const current = await prisma.teacher.findUnique({ where: { id: session.user.id }, select: { locale: true } });
+        const loc = normalizeLocale(current?.locale);
+        const msg =
+          loc === "en"
+            ? "This alias is already taken"
+            : loc === "ru"
+              ? "Этот алиас уже занят"
+              : "Цей аліас вже зайнятий";
+        return NextResponse.json({ error: msg }, { status: 409 });
+      }
     }
     data.alias = cleaned;
   }
   if (weekStartsMonday !== undefined) data.weekStartsMonday = Boolean(weekStartsMonday);
   if (showStudentPhone !== undefined) data.showStudentPhone = Boolean(showStudentPhone);
+  if (locale !== undefined) {
+    if (!isLocale(locale)) return NextResponse.json({ error: "Invalid locale" }, { status: 400 });
+    data.locale = locale;
+  }
+  if (publicLocale !== undefined) {
+    if (!isLocale(publicLocale)) return NextResponse.json({ error: "Invalid publicLocale" }, { status: 400 });
+    data.publicLocale = publicLocale;
+  }
 
   const updated = await prisma.teacher.update({
     where: { id: session.user.id },
@@ -75,10 +102,20 @@ export async function PATCH(req: NextRequest) {
       paymentMaxAmount: true,
       weekStartsMonday: true,
       showStudentPhone: true,
+      locale: true,
+      publicLocale: true,
     },
   });
 
-  return NextResponse.json(updated);
+  const res = NextResponse.json(updated);
+  if (locale !== undefined && isLocale(locale)) {
+    res.cookies.set(LOCALE_COOKIE, locale, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "lax",
+    });
+  }
+  return res;
 }
 
 // GET: current teacher settings (never returns raw bankCreds)
@@ -107,6 +144,8 @@ export async function GET() {
       paymentMaxAmount: true,
       weekStartsMonday: true,
       showStudentPhone: true,
+      locale: true,
+      publicLocale: true,
     },
   });
 

@@ -5,15 +5,16 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Pencil, Check, X } from "lucide-react";
 import { formatAmount } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 
 interface InlinePriceEditProps {
   studentId: string;
-  lessonPrice: number; // в копейках
-  /** Teacher's word for one meeting — "заняття", "консультація", … */
+  lessonPrice: number; // kopecks
   unitLabel?: string;
 }
 
 export function InlinePriceEdit({ studentId, lessonPrice, unitLabel = "заняття" }: InlinePriceEditProps) {
+  const { locale, dict } = useI18n();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(String(lessonPrice / 100));
@@ -35,11 +36,11 @@ export function InlinePriceEdit({ studentId, lessonPrice, unitLabel = "заня�
     });
     setSaving(false);
     if (res.ok) {
-      toast.success("Ціну оновлено");
+      toast.success(dict.students.priceUpdated);
       setEditing(false);
       router.refresh();
     } else {
-      toast.error("Помилка збереження");
+      toast.error(dict.common.saveError);
     }
   }
 
@@ -75,11 +76,11 @@ export function InlinePriceEdit({ studentId, lessonPrice, unitLabel = "заня�
 
   return (
     <span className="inline-flex items-center gap-1 group/price">
-      <span className="text-xs text-muted-foreground">{formatAmount(lessonPrice)} / {unitLabel}</span>
+      <span className="text-xs text-muted-foreground">{formatAmount(lessonPrice, locale)} / {unitLabel}</span>
       <button
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); setEditing(true); }}
         className="opacity-0 group-hover/price:opacity-100 transition-opacity text-muted-foreground hover:text-primary"
-        title="Змінити ціну"
+        title={dict.students.changePriceTitle}
       >
         <Pencil className="h-3 w-3" />
       </button>

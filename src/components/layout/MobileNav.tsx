@@ -4,23 +4,24 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { LayoutDashboard, CalendarDays, Users, CreditCard, Settings } from "lucide-react";
-import { LABELS } from "@/lib/labels";
-
-const NAV = [
-  { href: "/dashboard", label: LABELS.dashboard, icon: LayoutDashboard, exact: true },
-  { href: "/dashboard/schedule", label: LABELS.schedule, icon: CalendarDays },
-  { href: "/dashboard/students", label: LABELS.students, icon: Users },
-  { href: "/dashboard/payments", label: LABELS.payments, icon: CreditCard },
-  { href: "/dashboard/settings", label: LABELS.settings, icon: Settings },
-];
+import { useI18n } from "@/lib/i18n/context";
 
 export function MobileNav() {
   const pathname = usePathname();
+  const { dict } = useI18n();
+
+  const nav = [
+    { href: "/dashboard", label: dict.nav.dashboard, icon: LayoutDashboard, exact: true },
+    { href: "/dashboard/schedule", label: dict.nav.schedule, icon: CalendarDays },
+    { href: "/dashboard/students", label: dict.nav.students, icon: Users },
+    { href: "/dashboard/payments", label: dict.nav.payments, icon: CreditCard },
+    { href: "/dashboard/settings", label: dict.nav.settings, icon: Settings },
+  ];
 
   return (
     <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-sidebar border-t border-sidebar-border">
       <div className="flex items-stretch h-14">
-        {NAV.map(({ href, label, icon: Icon, exact }) => {
+        {nav.map(({ href, label, icon: Icon, exact }) => {
           const active = exact ? pathname === href : pathname.startsWith(href);
           return (
             <Link

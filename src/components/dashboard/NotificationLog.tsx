@@ -3,13 +3,8 @@
 import { useState } from "react";
 import type { NotifType } from "@/lib/bot/notification-log";
 import { formatAmount } from "@/lib/format";
-
-const NOTIF_META: Record<NotifType, { label: string; cls: string }> = {
-  lesson_reminder:   { label: "Нагадування урок",   cls: "bg-blue-50 text-blue-700" },
-  payment_reminder:  { label: "Нагадування оплата",  cls: "bg-amber-50 text-amber-700" },
-  payment_confirmed: { label: "Оплату підтверджено", cls: "bg-emerald-50 text-emerald-700" },
-  payment_request:   { label: "Запит оплати",        cls: "bg-violet-50 text-violet-700" },
-};
+import { useI18n } from "@/lib/i18n/context";
+import { intlLocale, type Locale } from "@/lib/i18n/types";
 
 export interface NotifEntry {
   id: string;
@@ -21,22 +16,31 @@ export interface NotifEntry {
   sentAt: string; // ISO string (serialized from Date)
 }
 
-function formatNotifTime(iso: string) {
+function formatNotifTime(iso: string, locale: Locale) {
   const date = new Date(iso);
   const now = new Date();
   const sameYear = date.getFullYear() === now.getFullYear();
-  return date.toLocaleString("uk-UA", {
+  return date.toLocaleString(intlLocale(locale), {
     day: "numeric",
     month: "short",
     ...(sameYear ? {} : { year: "numeric" }),
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
     timeZone: "Europe/Kyiv",
   });
 }
 
 export function NotificationLog({ notifs }: { notifs: NotifEntry[] }) {
+  const { locale, dict } = useI18n();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+
+  const notifMeta: Record<NotifType, { label: string; cls: string }> = {
+    lesson_reminder:   { label: dict.dashboard.notifLessonReminder,   cls: "bg-blue-50 text-blue-700" },
+    payment_reminder:  { label: dict.dashboard.notifPaymentReminder,  cls: "bg-amber-50 text-amber-700" },
+    payment_confirmed: { label: dict.dashboard.notifPaymentConfirmed, cls: "bg-emerald-50 text-emerald-700" },
+    payment_request:   { label: dict.dashboard.notifPaymentRequest,   cls: "bg-violet-50 text-violet-700" },
+  };
 
   function toggle(id: string) {
     setExpanded((s) => {
@@ -50,7 +54,7 @@ export function NotificationLog({ notifs }: { notifs: NotifEntry[] }) {
   if (notifs.length === 0) {
     return (
       <p className="text-sm text-muted-foreground py-4 text-center">
-        Сповіщення поки не надсилались
+        {dict.dashboard.notifsEmpty}
       </p>
     );
   }
@@ -58,7 +62,7 @@ export function NotificationLog({ notifs }: { notifs: NotifEntry[] }) {
   return (
     <div className="space-y-0">
       {notifs.map((n) => {
-        const meta = NOTIF_META[n.type as NotifType] ?? { label: n.type, cls: "bg-muted text-muted-foreground" };
+        const meta = notifMeta[n.type as NotifType] ?? { label: n.type, cls: "bg-muted text-muted-foreground" };
         const isExpanded = expanded.has(n.id);
         return (
           <div
@@ -78,7 +82,7 @@ export function NotificationLog({ notifs }: { notifs: NotifEntry[] }) {
                   </span>
                   {n.amountKopecks != null && (
                     <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-muted text-foreground tabular-nums">
-                      {formatAmount(n.amountKopecks)} грн
+                      {formatAmount(n.amountKopecks, locale)} {dict.common.uah}
                     </span>
                   )}
                 </div>
@@ -88,7 +92,7 @@ export function NotificationLog({ notifs }: { notifs: NotifEntry[] }) {
               </div>
             </div>
             <span className="text-xs text-muted-foreground whitespace-nowrap shrink-0 mt-0.5">
-              {formatNotifTime(n.sentAt)}
+              {formatNotifTime(n.sentAt, locale)}
             </span>
           </div>
         );

@@ -13,6 +13,8 @@ import { StudentSearch } from "@/components/students/StudentSearch";
 import { StudentArchive } from "@/components/students/StudentArchive";
 import { GuideButton } from "@/components/layout/GuideButton";
 import { resolveLessonNoun, countNoun, adj } from "@/lib/lesson-noun";
+import { normalizeLocale } from "@/lib/i18n/types";
+import { getDict } from "@/lib/i18n/dictionaries";
 
 export default async function StudentsPage({
   searchParams,
@@ -24,38 +26,40 @@ export default async function StudentsPage({
 
   const { q } = await searchParams;
 
-  const students = await prisma.student.findMany({
-    where: {
-      teacherId: session.user.id,
-      isArchived: false,
-      ...(q ? { name: { contains: q } } : {}),
-    },
-    orderBy: { createdAt: "asc" },
-    include: {
-      _count: { select: { lessons: true } },
-    },
-  });
+  const [students, archived, teacher] = await Promise.all([
+    prisma.student.findMany({
+      where: {
+        teacherId: session.user.id,
+        isArchived: false,
+        ...(q ? { name: { contains: q } } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      include: {
+        _count: { select: { lessons: true } },
+      },
+    }),
+    prisma.student.findMany({
+      where: { teacherId: session.user.id, isArchived: true },
+      orderBy: { archivedAt: "desc" },
+      select: { id: true, name: true, paymentOffset: true, _count: { select: { lessons: true } } },
+    }),
+    prisma.teacher.findUnique({
+      where: { id: session.user.id },
+      select: { lessonNoun: true, locale: true },
+    }),
+  ]);
 
-  // Archived clients — shown in a collapsible section (hidden while searching).
-  const archived = await prisma.student.findMany({
-    where: { teacherId: session.user.id, isArchived: true },
-    orderBy: { archivedAt: "desc" },
-    select: { id: true, name: true, paymentOffset: true, _count: { select: { lessons: true } } },
-  });
-
-  const teacher = await prisma.teacher.findUnique({
-    where: { id: session.user.id },
-    select: { lessonNoun: true },
-  });
-  const noun = resolveLessonNoun(teacher?.lessonNoun);
+  const locale = normalizeLocale(teacher?.locale);
+  const t = getDict(locale).students;
+  const noun = resolveLessonNoun(teacher?.lessonNoun, locale);
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Клієнти</h1>
+          <h1 className="text-2xl font-bold tracking-tight">{t.title}</h1>
           <p className="text-muted-foreground text-sm mt-1">
-            {students.length} {q ? "знайдено" : "клієнтів"}
+            {students.length} {q ? t.foundSuffix : t.clientsSuffix}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -64,7 +68,7 @@ export default async function StudentsPage({
             noun={{
               gen: noun.gen,
               plural: noun.plural,
-              groupGen: `${adj("group", noun, "gen")} ${noun.gen}`,
+              groupGen: `${adj("group", noun, "gen", locale)} ${noun.gen}`,
             }}
           />
         </div>
@@ -73,7 +77,7 @@ export default async function StudentsPage({
       <StudentSearch defaultValue={q} />
 
       <p className="text-xs text-muted-foreground -mt-2">
-        ID неактивних клієнтів звільняється і може бути присвоєно новим.
+        {t.inactiveIdHint}
       </p>
 
       {students.length === 0 ? (
@@ -81,13 +85,13 @@ export default async function StudentsPage({
           <CardContent className="py-12 text-center text-muted-foreground">
             {q ? (
               <>
-                <p>Нічого не знайдено за запитом «{q}».</p>
-                <p className="text-sm mt-1">Спробуйте інший пошук.</p>
+                <p>{t.emptySearchPrefix} «{q}».</p>
+                <p className="text-sm mt-1">{t.emptySearchSub}</p>
               </>
             ) : (
               <>
-                <p>Клієнтів поки немає.</p>
-                <p className="text-sm mt-1">Натисніть «Додати клієнта» щоб почати.</p>
+                <p>{t.emptyList}</p>
+                <p className="text-sm mt-1">{t.emptyListSub}</p>
               </>
             )}
           </CardContent>
@@ -113,7 +117,7 @@ export default async function StudentsPage({
                       <div className="flex items-center gap-3 mt-0.5 flex-wrap">
                         <InlinePriceEdit studentId={s.id} lessonPrice={s.lessonPrice} unitLabel={noun.nom} />
                         <span className="text-xs text-muted-foreground/50">·</span>
-                        <span className="text-xs text-muted-foreground">{countNoun(s._count.lessons, noun)}</span>
+                        <span className="text-xs text-muted-foreground">{countNoun(s._count.lessons, noun, locale)}</span>
                       </div>
                       <div className="mt-1.5">
                         <PaymentReminderToggle studentId={s.id} enabled={s.sendPaymentReminder} />
@@ -129,12 +133,12 @@ export default async function StudentsPage({
                       {s.telegramId ? (
                         <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full">
                           <MessageCircle className="h-3 w-3 shrink-0" />
-                          Telegram підключено
+                          {t.tgConnected}
                         </span>
                       ) : (
                         <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-full">
                           <MessageCircleOff className="h-3 w-3 shrink-0" />
-                          Не підключено
+                          {t.tgNotConnected}
                         </span>
                       )}
                     </div>

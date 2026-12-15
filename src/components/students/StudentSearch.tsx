@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Search } from "lucide-react";
 import { useRef } from "react";
+import { useI18n } from "@/lib/i18n/context";
 
 export function StudentSearch({ defaultValue }: { defaultValue?: string }) {
+  const { dict } = useI18n();
   const router = useRouter();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -23,7 +25,7 @@ export function StudentSearch({ defaultValue }: { defaultValue?: string }) {
       <Input
         defaultValue={defaultValue}
         onChange={handleChange}
-        placeholder="Пошук клієнта..."
+        placeholder={dict.students.searchPlaceholder}
         className="pl-9"
       />
     </div>

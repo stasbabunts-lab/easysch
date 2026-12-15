@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, X, Pencil, StickyNote, CreditCard, Phone } from "lucide-react";
 import { formatAmount } from "@/lib/format";
+import { useI18n } from "@/lib/i18n/context";
 
 interface Props {
   studentId: string;
@@ -20,6 +21,10 @@ function PriceField({
   lessonPrice,
   unitLabel = "заняття",
 }: { studentId: string; lessonPrice: number; unitLabel?: string }) {
+  const { locale, dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(String(lessonPrice / 100));
@@ -48,11 +53,11 @@ function PriceField({
         body: JSON.stringify({ lessonPrice: num }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Ціну оновлено");
+      toast.success(t.priceUpdated);
       setEditing(false);
       router.refresh();
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSaving(false);
     }
@@ -78,10 +83,10 @@ function PriceField({
           className="w-24 h-7 px-2 text-sm font-semibold border border-primary rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
         />
         <span className="text-sm text-muted-foreground">/ {unitLabel}</span>
-        <button onClick={save} disabled={saving} className="text-emerald-600 hover:text-emerald-700 transition-colors" title="Зберегти">
+        <button onClick={save} disabled={saving} className="text-emerald-600 hover:text-emerald-700 transition-colors" title={c.save}>
           <Check className="h-4 w-4" />
         </button>
-        <button onClick={cancel} className="text-muted-foreground hover:text-foreground transition-colors" title="Скасувати">
+        <button onClick={cancel} className="text-muted-foreground hover:text-foreground transition-colors" title={c.cancel}>
           <X className="h-4 w-4" />
         </button>
       </span>
@@ -92,10 +97,10 @@ function PriceField({
     <button
       onClick={startEdit}
       className="group/price inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 -mx-2 hover:bg-muted/60 transition-colors"
-      title="Натисніть щоб змінити ціну"
+      title={t.clickToChangePrice}
     >
       <span className="text-sm font-semibold text-foreground underline decoration-dashed decoration-muted-foreground/40 underline-offset-2">
-        {formatAmount(lessonPrice)}
+        {formatAmount(lessonPrice, locale)}
       </span>
       <span className="text-sm text-muted-foreground">/ {unitLabel}</span>
       <Pencil className="h-3 w-3 text-muted-foreground/0 group-hover/price:text-muted-foreground transition-colors" />
@@ -108,9 +113,12 @@ function PriceField({
 export function GroupPriceField({
   studentId,
   groupLessonPrice,
-  /** Genitive phrase for one group meeting: "групового заняття", "групової консультації". */
   groupUnitGen = "групового заняття",
 }: { studentId: string; groupLessonPrice: number | null; groupUnitGen?: string }) {
+  const { locale, dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(groupLessonPrice ? String(groupLessonPrice / 100) : "");
@@ -140,11 +148,11 @@ export function GroupPriceField({
         body: JSON.stringify({ groupLessonPrice: num }),
       });
       if (!res.ok) throw new Error();
-      toast.success(`Ціну ${groupUnitGen} оновлено`);
+      toast.success(`${t.groupPriceUpdatedPrefix} ${groupUnitGen} ${t.groupPriceUpdatedSuffix}`);
       setEditing(false);
       router.refresh();
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSaving(false);
     }
@@ -167,14 +175,14 @@ export function GroupPriceField({
           min="1"
           step="50"
           disabled={saving}
-          placeholder="не задано"
+          placeholder={t.notSetPlaceholder}
           className="w-24 h-7 px-2 text-sm font-semibold border border-primary rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-primary/30"
         />
-        <span className="text-sm text-muted-foreground">/ група</span>
-        <button onClick={save} disabled={saving} className="text-emerald-600 hover:text-emerald-700 transition-colors" title="Зберегти">
+        <span className="text-sm text-muted-foreground">/ {c.group}</span>
+        <button onClick={save} disabled={saving} className="text-emerald-600 hover:text-emerald-700 transition-colors" title={c.save}>
           <Check className="h-4 w-4" />
         </button>
-        <button onClick={cancel} className="text-muted-foreground hover:text-foreground transition-colors" title="Скасувати">
+        <button onClick={cancel} className="text-muted-foreground hover:text-foreground transition-colors" title={c.cancel}>
           <X className="h-4 w-4" />
         </button>
       </span>
@@ -185,12 +193,12 @@ export function GroupPriceField({
     <button
       onClick={startEdit}
       className="group/gprice inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 -mx-2 hover:bg-muted/60 transition-colors"
-      title={`Натисніть щоб змінити ціну ${groupUnitGen}`}
+      title={`${t.clickToChangePrice} (${groupUnitGen})`}
     >
       <span className="text-sm font-semibold text-foreground underline decoration-dashed decoration-muted-foreground/40 underline-offset-2">
-        {groupLessonPrice ? formatAmount(groupLessonPrice) : "—"}
+        {groupLessonPrice ? formatAmount(groupLessonPrice, locale) : "—"}
       </span>
-      <span className="text-sm text-muted-foreground">/ група</span>
+      <span className="text-sm text-muted-foreground">/ {c.group}</span>
       <Pencil className="h-3 w-3 text-muted-foreground/0 group-hover/gprice:text-muted-foreground transition-colors" />
     </button>
   );
@@ -199,6 +207,10 @@ export function GroupPriceField({
 // ── Inline notes ───────────────────────────────────────────────────────────────
 
 function NotesField({ studentId, notes }: { studentId: string; notes: string | null }) {
+  const { dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(notes ?? "");
@@ -229,18 +241,17 @@ function NotesField({ studentId, notes }: { studentId: string; notes: string | n
         body: JSON.stringify({ notes: value.trim() || null }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Нотатки збережено");
+      toast.success(t.notesSaved);
       setEditing(false);
       router.refresh();
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSaving(false);
     }
   }
 
   function handleKey(e: React.KeyboardEvent) {
-    // Ctrl+Enter or Cmd+Enter to save; Escape to cancel
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") save();
     if (e.key === "Escape") cancel();
   }
@@ -249,7 +260,7 @@ function NotesField({ studentId, notes }: { studentId: string; notes: string | n
     <div className="space-y-2">
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <StickyNote className="h-3.5 w-3.5" />
-        Нотатки
+        {t.notesLabel}
       </div>
 
       {editing ? (
@@ -261,7 +272,7 @@ function NotesField({ studentId, notes }: { studentId: string; notes: string | n
             onKeyDown={handleKey}
             disabled={saving}
             rows={4}
-            placeholder="Додайте нотатки про клієнта..."
+            placeholder={t.notesFieldPlaceholder}
             className="w-full rounded-lg border border-primary bg-background px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 placeholder:text-muted-foreground/50"
           />
           <div className="flex items-center gap-2">
@@ -271,22 +282,22 @@ function NotesField({ studentId, notes }: { studentId: string; notes: string | n
               className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
             >
               <Check className="h-3.5 w-3.5" />
-              {saving ? "Зберігаємо..." : "Зберегти"}
+              {saving ? c.saving : c.save}
             </button>
             <button
               onClick={cancel}
               className="text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1.5"
             >
-              Скасувати
+              {c.cancel}
             </button>
-            <span className="ml-auto text-[10px] text-muted-foreground/50">Ctrl+Enter щоб зберегти</span>
+            <span className="ml-auto text-[10px] text-muted-foreground/50">{c.ctrlEnterSave}</span>
           </div>
         </div>
       ) : (
         <button
           onClick={startEdit}
           className="group/notes w-full text-left rounded-lg border border-border/40 bg-muted/20 hover:bg-muted/40 hover:border-border/70 transition-colors px-3 py-2.5 min-h-[72px]"
-          title="Натисніть щоб редагувати нотатки"
+          title={t.editNotesTitle}
         >
           {notes ? (
             <div className="flex items-start justify-between gap-2">
@@ -295,7 +306,7 @@ function NotesField({ studentId, notes }: { studentId: string; notes: string | n
             </div>
           ) : (
             <div className="flex items-center gap-2 h-full">
-              <p className="text-sm text-muted-foreground/50 italic">Нотаток немає — натисніть щоб додати</p>
+              <p className="text-sm text-muted-foreground/50 italic">{t.noNotesPlaceholder}</p>
               <Pencil className="h-3.5 w-3.5 text-muted-foreground/0 group-hover/notes:text-muted-foreground/50 transition-colors" />
             </div>
           )}
@@ -308,6 +319,10 @@ function NotesField({ studentId, notes }: { studentId: string; notes: string | n
 // ── Inline payment details ─────────────────────────────────────────────────────
 
 export function PaymentDetailsField({ studentId, paymentDetails }: { studentId: string; paymentDetails: string | null }) {
+  const { dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(paymentDetails ?? "");
@@ -338,11 +353,11 @@ export function PaymentDetailsField({ studentId, paymentDetails }: { studentId: 
         body: JSON.stringify({ paymentDetails: value.trim() || null }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Реквізити збережено");
+      toast.success(t.detailsSaved);
       setEditing(false);
       router.refresh();
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSaving(false);
     }
@@ -357,9 +372,9 @@ export function PaymentDetailsField({ studentId, paymentDetails }: { studentId: 
     <div className="space-y-2">
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <CreditCard className="h-3.5 w-3.5" />
-        Індивідуальні реквізити
+        {t.individualDetailsLabel}
         {paymentDetails && (
-          <span className="ml-1 text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded-full">активні</span>
+          <span className="ml-1 text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded-full">{t.activeBadge}</span>
         )}
       </div>
 
@@ -372,7 +387,7 @@ export function PaymentDetailsField({ studentId, paymentDetails }: { studentId: 
             onKeyDown={handleKey}
             disabled={saving}
             rows={3}
-            placeholder="Залиште порожнім, щоб використовувати загальні реквізити зі сторінки налаштувань..."
+            placeholder={t.detailsFieldPlaceholder}
             className="w-full rounded-lg border border-primary bg-background px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 placeholder:text-muted-foreground/50"
           />
           <div className="flex items-center gap-2">
@@ -382,22 +397,22 @@ export function PaymentDetailsField({ studentId, paymentDetails }: { studentId: 
               className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
             >
               <Check className="h-3.5 w-3.5" />
-              {saving ? "Зберігаємо..." : "Зберегти"}
+              {saving ? c.saving : c.save}
             </button>
             <button
               onClick={cancel}
               className="text-xs text-muted-foreground hover:text-foreground transition-colors px-2 py-1.5"
             >
-              Скасувати
+              {c.cancel}
             </button>
-            <span className="ml-auto text-[10px] text-muted-foreground/50">Ctrl+Enter щоб зберегти</span>
+            <span className="ml-auto text-[10px] text-muted-foreground/50">{c.ctrlEnterSave}</span>
           </div>
         </div>
       ) : (
         <button
           onClick={startEdit}
           className="group/pd w-full text-left rounded-lg border border-border/40 bg-muted/20 hover:bg-muted/40 hover:border-border/70 transition-colors px-3 py-2.5 min-h-[56px]"
-          title="Натисніть щоб редагувати реквізити"
+          title={t.editDetailsTitle}
         >
           {paymentDetails ? (
             <div className="flex items-start justify-between gap-2">
@@ -406,7 +421,7 @@ export function PaymentDetailsField({ studentId, paymentDetails }: { studentId: 
             </div>
           ) : (
             <div className="flex items-center gap-2 h-full">
-              <p className="text-sm text-muted-foreground/50 italic">Не задано — використовуються загальні реквізити</p>
+              <p className="text-sm text-muted-foreground/50 italic">{t.noDetailsPlaceholder}</p>
               <Pencil className="h-3.5 w-3.5 text-muted-foreground/0 group-hover/pd:text-muted-foreground/50 transition-colors" />
             </div>
           )}
@@ -419,6 +434,10 @@ export function PaymentDetailsField({ studentId, paymentDetails }: { studentId: 
 // ── Inline phone ───────────────────────────────────────────────────────────────
 
 export function PhoneField({ studentId, phone }: { studentId: string; phone: string | null }) {
+  const { dict } = useI18n();
+  const t = dict.students;
+  const c = dict.common;
+
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(phone ?? "");
@@ -445,11 +464,11 @@ export function PhoneField({ studentId, phone }: { studentId: string; phone: str
         body: JSON.stringify({ phone: value.trim() || null }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Телефон збережено");
+      toast.success(t.phoneSaved);
       setEditing(false);
       router.refresh();
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSaving(false);
     }
@@ -464,7 +483,7 @@ export function PhoneField({ studentId, phone }: { studentId: string; phone: str
     <div className="space-y-2">
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <Phone className="h-3.5 w-3.5" />
-        Телефон
+        {t.phoneLabel}
       </div>
 
       {editing ? (
@@ -479,10 +498,10 @@ export function PhoneField({ studentId, phone }: { studentId: string; phone: str
             placeholder="+380 99 000 00 00"
             className="flex-1 h-9 rounded-lg border border-primary bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 placeholder:text-muted-foreground/50"
           />
-          <button onClick={save} disabled={saving} className="text-emerald-600 hover:text-emerald-700 transition-colors" title="Зберегти">
+          <button onClick={save} disabled={saving} className="text-emerald-600 hover:text-emerald-700 transition-colors" title={c.save}>
             <Check className="h-4 w-4" />
           </button>
-          <button onClick={cancel} className="text-muted-foreground hover:text-foreground transition-colors" title="Скасувати">
+          <button onClick={cancel} className="text-muted-foreground hover:text-foreground transition-colors" title={c.cancel}>
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -491,7 +510,7 @@ export function PhoneField({ studentId, phone }: { studentId: string; phone: str
           <a
             href={`tel:${phone.replace(/\s/g, "")}`}
             className="flex items-center gap-2 text-sm text-foreground hover:text-primary hover:underline"
-            title="Подзвонити"
+            title={t.callTitle}
           >
             <Phone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
             {phone}
@@ -499,7 +518,7 @@ export function PhoneField({ studentId, phone }: { studentId: string; phone: str
           <button
             onClick={startEdit}
             className="text-muted-foreground/0 group-hover/phone:text-muted-foreground hover:text-foreground transition-colors shrink-0"
-            title="Редагувати телефон"
+            title={t.editPhoneTitle}
           >
             <Pencil className="h-3.5 w-3.5" />
           </button>
@@ -508,9 +527,9 @@ export function PhoneField({ studentId, phone }: { studentId: string; phone: str
         <button
           onClick={startEdit}
           className="group/phone w-full text-left rounded-lg border border-border/40 bg-muted/20 hover:bg-muted/40 hover:border-border/70 transition-colors px-3 py-2.5 flex items-center gap-2"
-          title="Натисніть щоб додати телефон"
+          title={t.addPhoneTitle}
         >
-          <p className="text-sm text-muted-foreground/50 italic">Не задано — натисніть щоб додати</p>
+          <p className="text-sm text-muted-foreground/50 italic">{t.noPhonePlaceholder}</p>
           <Pencil className="h-3.5 w-3.5 text-muted-foreground/0 group-hover/phone:text-muted-foreground/50 transition-colors" />
         </button>
       )}
@@ -518,12 +537,9 @@ export function PhoneField({ studentId, phone }: { studentId: string; phone: str
   );
 }
 
-// ── Exported compound component ────────────────────────────────────────────────
-
 export function StudentEditableFields({ studentId, lessonPrice, notes }: Props) {
   return { PriceField: () => <PriceField studentId={studentId} lessonPrice={lessonPrice} />,
            NotesField: () => <NotesField studentId={studentId} notes={notes} /> };
 }
 
-// Export individually for easier use in the page
 export { PriceField, NotesField };

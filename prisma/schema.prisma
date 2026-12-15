@@ -30,6 +30,8 @@ model Teacher {
   subscriptionExpiresAt  DateTime? // null = never activated; set on registration (14-day trial)
   weekStartsMonday       Boolean   @default(false) // schedule view: align weeks to Monday, dim past days
   showStudentPhone       Boolean   @default(false) // show an editable phone field in the client card
+  locale                 String    @default("uk") // UI language: "uk" | "ru" | "en"
+  publicLocale           String    @default("uk") // public schedule page language: "uk" | "ru" | "en"
   referralSlug           String?   // marketing attribution: Campaign.slug captured at signup
 
   slots                AvailabilitySlot[]

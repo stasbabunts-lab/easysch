@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,18 +11,20 @@ import { Label } from "@/components/ui/label";
 import {
   Copy, Check, ExternalLink, Bell, MessageCircle,
   Building2, ShieldCheck, Plus, Trash2, Eye, EyeOff,
-  Info, ToggleLeft, ToggleRight, Phone, CalendarDays, BookOpen,
+  Info, ToggleLeft, ToggleRight, Phone, CalendarDays, BookOpen, Globe,
 } from "lucide-react";
 import {
-  LESSON_NOUNS,
+  getLessonNouns,
   DEFAULT_LESSON_NOUN_KEY,
   resolveLessonNoun,
   cap,
 } from "@/lib/lesson-noun";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { APP_NAME } from "@/lib/labels";
-import { BANK_OPTIONS, ALL_BANK_OPTIONS } from "@/lib/bank";
+import { getBankOptions, getBankLabel } from "@/lib/bank";
 import { GuideButton } from "@/components/layout/GuideButton";
+import { useI18n } from "@/lib/i18n/context";
+import { LOCALE_OPTIONS, normalizeLocale, type Locale } from "@/lib/i18n/types";
+import { getDict } from "@/lib/i18n/dictionaries";
 
 interface TeacherSettings {
   teacherReminderMinutes: string;
@@ -35,6 +38,8 @@ interface TeacherSettings {
   weekStartsMonday: boolean;
   showStudentPhone: boolean;
   lessonNoun: string;
+  locale: Locale;
+  publicLocale: Locale;
 }
 
 interface BankAccount {
@@ -46,6 +51,14 @@ interface BankAccount {
 
 export default function SettingsPage() {
   const { data: session } = useSession();
+  const router = useRouter();
+  const { locale, setLocale, dict } = useI18n();
+  const t = dict.settings;
+  const c = dict.common;
+
+  const bankOptions = getBankOptions(locale);
+  const nounsList = getLessonNouns(locale);
+
   const [copied, setCopied] = useState(false);
   const [settings, setSettings] = useState<TeacherSettings>({
     teacherReminderMinutes: "60",
@@ -59,24 +72,26 @@ export default function SettingsPage() {
     weekStartsMonday: false,
     showStudentPhone: false,
     lessonNoun: DEFAULT_LESSON_NOUN_KEY,
+    locale,
+    publicLocale: "uk",
   });
   const [savingAlias, setSavingAlias] = useState(false);
   const [savingContacts, setSavingContacts] = useState(false);
   const [savingReminders, setSavingReminders] = useState(false);
   const [savingDisplay, setSavingDisplay] = useState(false);
   const [savingWeekStart, setSavingWeekStart] = useState(false);
+  const [savingLocale, setSavingLocale] = useState(false);
+  const [savingPublicLocale, setSavingPublicLocale] = useState(false);
 
   // Bank accounts
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [addOpen, setAddOpen] = useState(false);
-  const [addBank, setAddBank] = useState<string>(BANK_OPTIONS[0].value);
+  const [addBank, setAddBank] = useState<string>(bankOptions[0].value);
   const [addLabel, setAddLabel] = useState("");
   const [addCreds, setAddCreds] = useState<Record<string, string>>({});
   const [showFields, setShowFields] = useState<Record<string, boolean>>({});
   const [adding, setAdding] = useState(false);
 
-  // The alias input is edited live, so the public link must follow the *saved*
-  // value — copying or opening a slug that was only typed leads to a 404.
   const [savedAlias, setSavedAlias] = useState("");
   const code = session?.user?.teacherCode ?? "...";
   const publicUrl = `https://easy-sch.com/${savedAlias || code}`;
@@ -98,6 +113,8 @@ export default function SettingsPage() {
           weekStartsMonday: data.weekStartsMonday ?? false,
           showStudentPhone: data.showStudentPhone ?? false,
           lessonNoun: data.lessonNoun ?? DEFAULT_LESSON_NOUN_KEY,
+          locale: normalizeLocale(data.locale),
+          publicLocale: normalizeLocale(data.publicLocale),
         });
         setSavedAlias(data?.alias ?? "");
       })
@@ -118,7 +135,52 @@ export default function SettingsPage() {
   }
   function copyUrl() {
     navigator.clipboard.writeText(publicUrl);
-    toast.success("Посилання скопійовано");
+    toast.success(t.linkCopied);
+  }
+
+  async function saveUiLocale(next: Locale) {
+    if (next === settings.locale || savingLocale) return;
+    const prev = settings.locale;
+    setSettings((s) => ({ ...s, locale: next }));
+    setLocale(next);
+    setSavingLocale(true);
+    try {
+      const res = await fetch("/api/teachers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ locale: next }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success(getDict(next).common.saved);
+      router.refresh();
+    } catch {
+      setSettings((s) => ({ ...s, locale: prev }));
+      setLocale(prev);
+      toast.error(c.saveError);
+    } finally {
+      setSavingLocale(false);
+    }
+  }
+
+  async function savePublicLocale(next: Locale) {
+    if (next === settings.publicLocale || savingPublicLocale) return;
+    const prev = settings.publicLocale;
+    setSettings((s) => ({ ...s, publicLocale: next }));
+    setSavingPublicLocale(true);
+    try {
+      const res = await fetch("/api/teachers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publicLocale: next }),
+      });
+      if (!res.ok) throw new Error();
+      toast.success(c.saved);
+    } catch {
+      setSettings((s) => ({ ...s, publicLocale: prev }));
+      toast.error(c.saveError);
+    } finally {
+      setSavingPublicLocale(false);
+    }
   }
 
   async function saveAlias(e: React.FormEvent) {
@@ -132,15 +194,15 @@ export default function SettingsPage() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        toast.error(err.error ?? "Помилка збереження");
+        toast.error(err.error ?? c.saveError);
         return;
       }
       const updated = await res.json();
       setSettings((s) => ({ ...s, alias: updated.alias ?? "" }));
       setSavedAlias(updated.alias ?? "");
-      toast.success(updated.alias ? "Аліас збережено" : "Аліас видалено");
+      toast.success(updated.alias ? t.aliasSaved : t.aliasRemoved);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSavingAlias(false);
     }
@@ -148,7 +210,7 @@ export default function SettingsPage() {
 
   async function saveDisplayName(e: React.FormEvent) {
     e.preventDefault();
-    if (!settings.name.trim()) { toast.error("Ім'я не може бути порожнім"); return; }
+    if (!settings.name.trim()) { toast.error(t.nameRequiredError); return; }
     setSavingDisplay(true);
     try {
       const res = await fetch("/api/teachers", {
@@ -157,9 +219,9 @@ export default function SettingsPage() {
         body: JSON.stringify({ name: settings.name.trim(), displayName: settings.displayName }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Збережено");
+      toast.success(c.saved);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSavingDisplay(false);
     }
@@ -175,9 +237,9 @@ export default function SettingsPage() {
         body: JSON.stringify({ telegramUsername: settings.telegramUsername, phone: settings.phone }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Контакти збережено");
+      toast.success(t.contactsSaved);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSavingContacts(false);
     }
@@ -196,9 +258,9 @@ export default function SettingsPage() {
         }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Налаштування сповіщень збережено");
+      toast.success(t.remindersSaved);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setSavingReminders(false);
     }
@@ -206,7 +268,7 @@ export default function SettingsPage() {
 
   async function toggleWeekStart() {
     const next = !settings.weekStartsMonday;
-    setSettings((s) => ({ ...s, weekStartsMonday: next })); // optimistic
+    setSettings((s) => ({ ...s, weekStartsMonday: next }));
     setSavingWeekStart(true);
     try {
       const res = await fetch("/api/teachers", {
@@ -215,10 +277,10 @@ export default function SettingsPage() {
         body: JSON.stringify({ weekStartsMonday: next }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Збережено");
+      toast.success(c.saved);
     } catch {
-      setSettings((s) => ({ ...s, weekStartsMonday: !next })); // revert
-      toast.error("Помилка збереження");
+      setSettings((s) => ({ ...s, weekStartsMonday: !next }));
+      toast.error(c.saveError);
     } finally {
       setSavingWeekStart(false);
     }
@@ -226,7 +288,7 @@ export default function SettingsPage() {
 
   async function saveLessonNoun(key: string) {
     const previous = settings.lessonNoun;
-    setSettings((s) => ({ ...s, lessonNoun: key })); // optimistic
+    setSettings((s) => ({ ...s, lessonNoun: key }));
     try {
       const res = await fetch("/api/teachers", {
         method: "PATCH",
@@ -234,16 +296,16 @@ export default function SettingsPage() {
         body: JSON.stringify({ lessonNoun: key }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Збережено");
+      toast.success(c.saved);
     } catch {
-      setSettings((s) => ({ ...s, lessonNoun: previous })); // revert
-      toast.error("Помилка збереження");
+      setSettings((s) => ({ ...s, lessonNoun: previous }));
+      toast.error(c.saveError);
     }
   }
 
   async function toggleShowStudentPhone() {
     const next = !settings.showStudentPhone;
-    setSettings((s) => ({ ...s, showStudentPhone: next })); // optimistic
+    setSettings((s) => ({ ...s, showStudentPhone: next }));
     try {
       const res = await fetch("/api/teachers", {
         method: "PATCH",
@@ -251,27 +313,26 @@ export default function SettingsPage() {
         body: JSON.stringify({ showStudentPhone: next }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Збережено");
+      toast.success(c.saved);
     } catch {
-      setSettings((s) => ({ ...s, showStudentPhone: !next })); // revert
-      toast.error("Помилка збереження");
+      setSettings((s) => ({ ...s, showStudentPhone: !next }));
+      toast.error(c.saveError);
     }
   }
 
-  // ── Add account ─────────────────────────────────────────────────────
   function openAdd() {
-    setAddBank(BANK_OPTIONS[0].value);
+    setAddBank(bankOptions[0].value);
     setAddLabel("");
     setAddCreds({});
     setShowFields({});
     setAddOpen(true);
   }
 
-  const selectedOption = BANK_OPTIONS.find((b) => b.value === addBank)!;
+  const selectedOption = bankOptions.find((b) => b.value === addBank) ?? bankOptions[0];
 
   async function submitAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!addLabel.trim()) { toast.error("Вкажіть назву"); return; }
+    if (!addLabel.trim()) { toast.error(t.enterLabelError); return; }
     setAdding(true);
     try {
       const res = await fetch("/api/bank-accounts", {
@@ -282,9 +343,9 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error();
       await loadAccounts();
       setAddOpen(false);
-      toast.success("Рахунок додано");
+      toast.success(t.accountAdded);
     } catch {
-      toast.error("Помилка збереження");
+      toast.error(c.saveError);
     } finally {
       setAdding(false);
     }
@@ -302,35 +363,99 @@ export default function SettingsPage() {
   }
 
   async function deleteAccount(id: string) {
-    if (!confirm("Видалити цей рахунок?")) return;
+    if (!confirm(t.deleteAccountConfirm)) return;
     const res = await fetch(`/api/bank-accounts/${id}`, { method: "DELETE" });
     if (res.ok) setAccounts((prev) => prev.filter((a) => a.id !== id));
-    else toast.error("Помилка видалення");
+    else toast.error(c.deleteError);
   }
 
-  const bankLabel = (type: string) =>
-    ALL_BANK_OPTIONS.find((b) => b.value === type)?.label ?? type;
+  const resolvedNoun = resolveLessonNoun(settings.lessonNoun, locale);
 
   return (
     <div className="space-y-5 max-w-2xl">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Налаштування</h1>
+        <h1 className="text-2xl font-bold">{t.title}</h1>
         <GuideButton />
       </div>
+
+      {/* Language */}
+      <Card className="border-border/50">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Globe className="h-4 w-4 text-primary" />
+            {t.langCardTitle}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <div>
+              <Label>{t.uiLangLabel}</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">{t.uiLangDesc}</p>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {LOCALE_OPTIONS.map((opt) => {
+                const active = settings.locale === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={savingLocale}
+                    onClick={() => saveUiLocale(opt.value)}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
+                      active
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border-t border-border/40 pt-4 space-y-2">
+            <div>
+              <Label>{t.publicLangLabel}</Label>
+              <p className="text-xs text-muted-foreground mt-0.5">{t.publicLangDesc}</p>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {LOCALE_OPTIONS.map((opt) => {
+                const active = settings.publicLocale === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={savingPublicLocale}
+                    onClick={() => savePublicLocale(opt.value)}
+                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60 ${
+                      active
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Telegram */}
       <Card className="border-border/50">
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <MessageCircle className="h-4 w-4 text-blue-500" />
-            Telegram сповіщення для вас
+            {t.tgCardTitle}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {settings.telegramChatId ? (
             <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3">
               <Check className="h-4 w-4 text-emerald-600 shrink-0" />
-              <p className="text-sm text-emerald-700">Telegram прив&apos;язано.</p>
+              <p className="text-sm text-emerald-700">{t.tgConnected}</p>
             </div>
           ) : (
             <>
@@ -341,10 +466,10 @@ export default function SettingsPage() {
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
               >
                 <MessageCircle className="h-4 w-4" />
-                Підключити Telegram
+                {t.tgConnectBtn}
               </a>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Відкриється бот{" "}
+                {t.tgHintPrefix}{" "}
                 <a
                   href="https://t.me/EasySchBot"
                   target="_blank"
@@ -353,7 +478,7 @@ export default function SettingsPage() {
                 >
                   @EasySchBot
                 </a>{" "}
-                — натисніть «Start». Якщо команда не підставилась автоматично, надішліть її боту вручну:
+                {t.tgHintSuffix}
               </p>
               <div className="rounded-lg border border-border/50 bg-card px-4 py-3">
                 <code className="text-sm font-mono text-primary">/start {code}</code>
@@ -368,28 +493,25 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4" />
-            <CardTitle className="text-base">Банківські рахунки</CardTitle>
+            <CardTitle className="text-base">{t.bankCardTitle}</CardTitle>
             <Button size="sm" variant="outline" className="ml-auto h-7 text-xs" onClick={openAdd}>
-              <Plus className="h-3.5 w-3.5 mr-1" /> Додати
+              <Plus className="h-3.5 w-3.5 mr-1" /> {t.addBtn}
             </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {/* Security note */}
           <div className="flex gap-3 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3">
             <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
             <p className="text-xs text-emerald-800 leading-relaxed">
-              <strong>Тільки читання.</strong> Застосунок використовує API банку виключно для
-              отримання списку вхідних платежів — він не переказує й не знімає кошти та не змінює
-              дані рахунку. Створюючи доступ, обирайте режим «лише виписка / читання».
+              <strong>{t.bankReadOnlyTitle}</strong> {t.bankReadOnlyDesc}
             </p>
           </div>
 
           {accounts.length === 0 ? (
             <p className="text-sm text-muted-foreground py-2">
-              Рахунки не додані. Натисніть «Додати» щоб підключити банк.
+              {t.bankEmpty1}
               <br />
-              <span className="text-xs">Без підключення платежі вводяться вручну.</span>
+              <span className="text-xs">{t.bankEmpty2}</span>
             </p>
           ) : (
             <div className="space-y-2">
@@ -402,12 +524,12 @@ export default function SettingsPage() {
                 >
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{acc.label}</p>
-                    <p className="text-xs text-muted-foreground">{bankLabel(acc.bankType)}</p>
+                    <p className="text-xs text-muted-foreground">{getBankLabel(acc.bankType, locale)}</p>
                   </div>
                   <button
                     onClick={() => toggleAccount(acc)}
                     className="text-muted-foreground hover:text-primary transition-colors"
-                    title={acc.isActive ? "Вимкнути" : "Увімкнути"}
+                    title={acc.isActive ? t.disableTitle : t.enableTitle}
                   >
                     {acc.isActive
                       ? <ToggleRight className="h-5 w-5 text-emerald-600" />
@@ -416,7 +538,7 @@ export default function SettingsPage() {
                   <button
                     onClick={() => deleteAccount(acc.id)}
                     className="text-muted-foreground hover:text-destructive transition-colors"
-                    title="Видалити"
+                    title={c.delete}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -432,7 +554,7 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <CalendarDays className="h-4 w-4" />
-            Вигляд розкладу
+            {t.scheduleViewTitle}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -443,10 +565,8 @@ export default function SettingsPage() {
             className="w-full flex items-center gap-3 rounded-lg border border-border/50 px-4 py-3 text-left hover:bg-muted/50 transition-colors disabled:opacity-60"
           >
             <div className="flex-1">
-              <p className="text-sm font-medium">Починати тиждень з понеділка</p>
-              <p className="text-xs text-muted-foreground">
-                Розклад показує повний тиждень (Пн–Нд); минулі дні відображаються блякло.
-              </p>
+              <p className="text-sm font-medium">{t.weekMondayTitle}</p>
+              <p className="text-xs text-muted-foreground">{t.weekMondayDesc}</p>
             </div>
             {settings.weekStartsMonday
               ? <ToggleRight className="h-6 w-6 text-emerald-600 shrink-0" />
@@ -460,39 +580,32 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <BookOpen className="h-4 w-4" />
-            Як називати ваші зустрічі
+            {t.nounCardTitle}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <select
             value={
-              resolveLessonNoun(settings.lessonNoun).key === "custom"
+              resolvedNoun.key === "custom"
                 ? settings.lessonNoun
-                : resolveLessonNoun(settings.lessonNoun).key
+                : resolvedNoun.key
             }
             onChange={(e) => saveLessonNoun(e.target.value)}
             className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
           >
-            {resolveLessonNoun(settings.lessonNoun).key === "custom" && (
-              <option value={settings.lessonNoun}>{settings.lessonNoun} (власне слово)</option>
+            {resolvedNoun.key === "custom" && (
+              <option value={settings.lessonNoun}>{settings.lessonNoun} {t.customWordSuffix}</option>
             )}
-            {LESSON_NOUNS.map((n) => (
+            {nounsList.map((n) => (
               <option key={n.key} value={n.key}>{cap(n.nom)}</option>
             ))}
           </select>
-          <p className="text-xs text-muted-foreground">
-            Слово підставляється в усі повідомлення клієнтам, у команди бота і в кабінет — у потрібному відмінку.
-          </p>
-          {(() => {
-            const n = resolveLessonNoun(settings.lessonNoun);
-            return (
-              <div className="rounded-lg bg-muted/50 border border-border/40 px-3 py-2.5 text-xs leading-6 text-muted-foreground space-y-0.5">
-                <p>⏰ Нагадування про <b className="text-foreground">{n.acc}</b></p>
-                <p>Ви завершили <b className="text-foreground">{n.acc}</b>, будь ласка, сплатіть 800,01 на рахунок…</p>
-                <p>📅 Найближчі <b className="text-foreground">{n.plural}</b> · Проведено <b className="text-foreground">{n.genPl}</b></p>
-              </div>
-            );
-          })()}
+          <p className="text-xs text-muted-foreground">{t.nounHint}</p>
+          <div className="rounded-lg bg-muted/50 border border-border/40 px-3 py-2.5 text-xs leading-6 text-muted-foreground space-y-0.5">
+            <p>⏰ {t.nounPreview1Prefix} <b className="text-foreground">{resolvedNoun.acc}</b></p>
+            <p>{t.nounPreview2Prefix} <b className="text-foreground">{resolvedNoun.acc}</b>{t.nounPreview2Suffix}</p>
+            <p>📅 {t.nounPreview3Prefix} <b className="text-foreground">{resolvedNoun.plural}</b> · {t.nounPreview3Mid} <b className="text-foreground">{resolvedNoun.genPl}</b></p>
+          </div>
         </CardContent>
       </Card>
 
@@ -501,7 +614,7 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <Phone className="h-4 w-4" />
-            Картка клієнта
+            {t.clientCardTitle}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -511,10 +624,8 @@ export default function SettingsPage() {
             className="w-full flex items-center gap-3 rounded-lg border border-border/50 px-4 py-3 text-left hover:bg-muted/50 transition-colors"
           >
             <div className="flex-1">
-              <p className="text-sm font-medium">Поле телефону</p>
-              <p className="text-xs text-muted-foreground">
-                Показувати телефон у картці клієнта.
-              </p>
+              <p className="text-sm font-medium">{t.phoneFieldTitle}</p>
+              <p className="text-xs text-muted-foreground">{t.phoneFieldDesc}</p>
             </div>
             {settings.showStudentPhone
               ? <ToggleRight className="h-6 w-6 text-emerald-600 shrink-0" />
@@ -525,21 +636,19 @@ export default function SettingsPage() {
 
       {/* Teacher code */}
       <Card className="border-border/50">
-        <CardHeader className="pb-3"><CardTitle className="text-base">Код і публічне посилання</CardTitle></CardHeader>
+        <CardHeader className="pb-3"><CardTitle className="text-base">{t.codeLinkTitle}</CardTitle></CardHeader>
 
         <CardContent className="space-y-3">
-          {/* Code — for linking your own Telegram (/start CODE) */}
           <div className="flex items-center gap-2">
             <code className="font-mono text-lg font-bold tracking-widest text-primary bg-primary/10 rounded-lg px-3 py-1.5">
               {code}
             </code>
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={copyCode} title="Скопіювати код">
+            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={copyCode} title={t.copyCodeTitle}>
               {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
             </Button>
-            <span className="text-xs text-muted-foreground">для підключення вашого Telegram</span>
+            <span className="text-xs text-muted-foreground">{t.codeForTg}</span>
           </div>
 
-          {/* Public link — the alias field IS the link, so no separate URL row */}
           <form onSubmit={saveAlias} className="space-y-1.5">
             <div className="flex items-center gap-1.5">
               <div className="flex flex-1 min-w-0 rounded-md border border-input overflow-hidden focus-within:ring-2 focus-within:ring-primary/30">
@@ -550,20 +659,20 @@ export default function SettingsPage() {
                   value={settings.alias}
                   onChange={(e) => setSettings((s) => ({ ...s, alias: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }))}
                   placeholder={code.toLowerCase()}
-                  title="Публічна сторінка розкладу. Тільки a–z, 0–9, дефіс, мін. 3 символи. Порожнє — буде код."
+                  title={t.aliasTooltip}
                   className="flex-1 px-2.5 py-1.5 text-sm font-mono bg-background outline-none min-w-0"
                 />
               </div>
               {aliasDirty ? (
                 <Button type="submit" size="sm" disabled={savingAlias}>
-                  {savingAlias ? "..." : "Зберегти"}
+                  {savingAlias ? "..." : c.save}
                 </Button>
               ) : (
                 <>
-                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={copyUrl} title="Скопіювати посилання">
+                  <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={copyUrl} title={t.copyLinkTitle}>
                     <Copy className="h-4 w-4" />
                   </Button>
-                  <a href={publicUrl} target="_blank" rel="noopener noreferrer" title="Відкрити сторінку">
+                  <a href={publicUrl} target="_blank" rel="noopener noreferrer" title={t.openPageTitle}>
                     <Button type="button" size="icon" variant="ghost" className="h-8 w-8">
                       <ExternalLink className="h-4 w-4" />
                     </Button>
@@ -572,9 +681,7 @@ export default function SettingsPage() {
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              {aliasDirty
-                ? "a–z, 0–9, дефіс, мін. 3 символи. Порожнє — буде код."
-                : "Публічна сторінка розкладу — надсилайте це посилання клієнтам."}
+              {aliasDirty ? t.aliasHintDirty : t.aliasHintClean}
             </p>
           </form>
         </CardContent>
@@ -583,35 +690,31 @@ export default function SettingsPage() {
       {/* Display name */}
       <Card className="border-border/50">
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Ім&apos;я та назва</CardTitle>
+          <CardTitle className="text-base">{t.displayCardTitle}</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={saveDisplayName} className="space-y-4">
             <div className="space-y-2">
-              <Label>Ваше ім&apos;я</Label>
-              <p className="text-xs text-muted-foreground">
-                Використовується в повідомленнях Telegram-бота клієнтам.
-              </p>
+              <Label>{t.yourNameLabel}</Label>
+              <p className="text-xs text-muted-foreground">{t.yourNameDesc}</p>
               <Input
                 value={settings.name}
                 onChange={(e) => setSettings((s) => ({ ...s, name: e.target.value }))}
-                placeholder="Ім'я або прізвище"
+                placeholder={t.yourNamePlaceholder}
                 required
               />
             </div>
             <div className="space-y-2">
-              <Label>Назва для клієнтів <span className="text-muted-foreground font-normal">(необов&apos;язково)</span></Label>
-              <p className="text-xs text-muted-foreground">
-                Якщо заповнено — замінює ім&apos;я на публічній сторінці розкладу та в боті.
-              </p>
+              <Label>{t.displayNameLabel} <span className="text-muted-foreground font-normal">({c.optional})</span></Label>
+              <p className="text-xs text-muted-foreground">{t.displayNameDesc}</p>
               <Input
                 value={settings.displayName}
                 onChange={(e) => setSettings((s) => ({ ...s, displayName: e.target.value }))}
-                placeholder="Наприклад: Школа англійської Smile"
+                placeholder={t.displayNamePlaceholder}
               />
             </div>
             <Button type="submit" disabled={savingDisplay}>
-              {savingDisplay ? "Зберігаємо..." : "Зберегти"}
+              {savingDisplay ? c.saving : c.save}
             </Button>
           </form>
         </CardContent>
@@ -622,17 +725,14 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <Phone className="h-4 w-4" />
-            Контакти для клієнтів
+            {t.contactsCardTitle}
           </CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={saveContacts} className="space-y-4">
-            <p className="text-xs text-muted-foreground">
-              Кнопки «Написати» і «Подзвонити» з&apos;являться на вашій публічній сторінці, лише якщо заповнені.
-            </p>
+            <p className="text-xs text-muted-foreground">{t.contactsHint}</p>
             <div className="space-y-2">
-              <Label>Ваш Telegram</Label>
-
+              <Label>{t.yourTgLabel}</Label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm select-none">@</span>
                 <Input
@@ -644,7 +744,7 @@ export default function SettingsPage() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Телефон <span className="text-muted-foreground font-normal">(за бажанням)</span></Label>
+              <Label>{t.phoneLabel} <span className="text-muted-foreground font-normal">({c.byChoice})</span></Label>
               <Input
                 value={settings.phone}
                 onChange={(e) => setSettings((s) => ({ ...s, phone: e.target.value }))}
@@ -653,7 +753,7 @@ export default function SettingsPage() {
               />
             </div>
             <Button type="submit" disabled={savingContacts}>
-              {savingContacts ? "Зберігаємо..." : "Зберегти контакти"}
+              {savingContacts ? c.saving : t.saveContactsBtn}
             </Button>
           </form>
         </CardContent>
@@ -664,26 +764,26 @@ export default function SettingsPage() {
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center gap-2">
             <Bell className="h-4 w-4" />
-            Налаштування нагадувань
+            {t.remindersCardTitle}
           </CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={saveReminderSettings} className="space-y-4">
             <div className="space-y-2">
-              <Label>Нагадування для вас (хвилин до {resolveLessonNoun(settings.lessonNoun).gen})</Label>
+              <Label>{t.teacherRemPrefix} {resolvedNoun.gen})</Label>
               <Input value={settings.teacherReminderMinutes} placeholder="60, 1440"
                 onChange={(e) => setSettings((s) => ({ ...s, teacherReminderMinutes: e.target.value }))} />
               <p className="text-xs text-muted-foreground">
-                Через кому. Приклад: <code className="bg-muted px-1 rounded">60, 1440</code> — за 1 годину і за 1 день.
+                {t.remExamplePrefix} <code className="bg-muted px-1 rounded">60, 1440</code> {t.remExampleSuffix}
               </p>
             </div>
             <div className="space-y-2">
-              <Label>Нагадування для клієнтів (хвилин до {resolveLessonNoun(settings.lessonNoun).gen})</Label>
+              <Label>{t.studentRemPrefix} {resolvedNoun.gen})</Label>
               <Input value={settings.studentReminderMinutes} placeholder="60"
                 onChange={(e) => setSettings((s) => ({ ...s, studentReminderMinutes: e.target.value }))} />
             </div>
             <Button type="submit" disabled={savingReminders}>
-              {savingReminders ? "Зберігаємо..." : "Зберегти нагадування"}
+              {savingReminders ? c.saving : t.saveRemindersBtn}
             </Button>
           </form>
         </CardContent>
@@ -693,14 +793,13 @@ export default function SettingsPage() {
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Додати банківський рахунок</DialogTitle>
+            <DialogTitle>{t.addBankTitle}</DialogTitle>
           </DialogHeader>
           <form onSubmit={submitAdd} className="space-y-4 pt-1">
-            {/* Bank selector */}
             <div className="space-y-2">
-              <Label>Банк</Label>
+              <Label>{t.bankLabel}</Label>
               <div className="grid gap-2">
-                {BANK_OPTIONS.map((bank) => (
+                {bankOptions.map((bank) => (
                   <label
                     key={bank.value}
                     className={`flex items-center gap-3 rounded-lg border px-4 py-2.5 cursor-pointer transition-colors ${
@@ -718,18 +817,16 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* Label */}
             <div className="space-y-2">
-              <Label>Назва (для вашого зручності)</Label>
+              <Label>{t.bankNameLabel}</Label>
               <Input
                 value={addLabel}
                 onChange={(e) => setAddLabel(e.target.value)}
-                placeholder={`${selectedOption.label} — основна картка`}
+                placeholder={`${selectedOption.label} ${t.bankNameSuffix}`}
                 required
               />
             </div>
 
-            {/* Credential fields */}
             {selectedOption.fields.map((field) => (
               <div key={field.key} className="space-y-2">
                 <Label>{field.label}</Label>
@@ -737,7 +834,7 @@ export default function SettingsPage() {
                   <Input
                     type={field.type === "password" && !showFields[field.key] ? "password" : "text"}
                     value={addCreds[field.key] ?? ""}
-                    onChange={(e) => setAddCreds((c) => ({ ...c, [field.key]: e.target.value }))}
+                    onChange={(e) => setAddCreds((cr) => ({ ...cr, [field.key]: e.target.value }))}
                     placeholder={field.placeholder}
                     className={field.type === "password" ? "pr-10 font-mono text-sm" : ""}
                     required
@@ -754,7 +851,6 @@ export default function SettingsPage() {
                   )}
                 </div>
 
-                {/* How-to hint for first field only */}
                 {field.howToGet && (
                   <div className="flex gap-2 rounded-lg bg-muted/50 border border-border/30 px-3 py-2.5">
                     <Info className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
@@ -781,10 +877,10 @@ export default function SettingsPage() {
 
             <div className="flex gap-2 pt-1">
               <Button type="submit" disabled={adding} className="flex-1">
-                {adding ? "Зберігаємо..." : "Зберегти"}
+                {adding ? c.saving : c.save}
               </Button>
               <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
-                Скасувати
+                {c.cancel}
               </Button>
             </div>
           </form>

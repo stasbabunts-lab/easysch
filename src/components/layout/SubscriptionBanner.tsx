@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
+import { getDict } from "@/lib/i18n/dictionaries";
+import { daysWord } from "@/lib/recurrence-label";
+import type { Locale } from "@/lib/i18n/types";
 
-export function SubscriptionBanner({ daysLeft }: { daysLeft: number }) {
+export function SubscriptionBanner({ daysLeft, locale = "uk" }: { daysLeft: number; locale?: Locale }) {
+  const t = getDict(locale).subBanner;
   return (
     <div className={`px-6 py-2.5 flex items-center justify-between gap-3 text-sm ${
       daysLeft <= 3
@@ -12,8 +16,8 @@ export function SubscriptionBanner({ daysLeft }: { daysLeft: number }) {
         <AlertTriangle className="h-4 w-4 shrink-0" />
         <span className="truncate">
           {daysLeft === 0
-            ? "Підписка закінчується сьогодні."
-            : `Підписка закінчується через ${daysLeft} ${daysLeft === 1 ? "день" : "днів"}.`}
+            ? t.expiresToday
+            : `${t.expiresInPrefix} ${daysLeft} ${daysWord(daysLeft, locale)}.`}
         </span>
       </div>
       <Link
@@ -24,7 +28,7 @@ export function SubscriptionBanner({ daysLeft }: { daysLeft: number }) {
             : "bg-amber-500 text-white hover:bg-amber-600"
         }`}
       >
-        Продовжити
+        {t.renew}
       </Link>
     </div>
   );

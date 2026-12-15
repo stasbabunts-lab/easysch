@@ -6,6 +6,8 @@ import { TimeInput } from "@/components/ui/TimeInput";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Bell, Trash2, Plus } from "lucide-react";
+import { useI18n } from "@/lib/i18n/context";
+import { intlLocale, type Locale } from "@/lib/i18n/types";
 
 export interface ReminderEntry {
   id: string;
@@ -14,19 +16,18 @@ export interface ReminderEntry {
 }
 
 // remindAt is Kyiv wall-clock stored as UTC — echo it back in UTC (don't shift).
-function formatRemindAt(iso: string) {
-  return new Date(iso).toLocaleString("uk-UA", {
+function formatRemindAt(iso: string, locale: Locale) {
+  return new Date(iso).toLocaleString(intlLocale(locale), {
     weekday: "short",
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
     timeZone: "UTC",
   });
 }
 
-// "YYYY-MM-DD" for local `today + offsetDays`. The user is in Kyiv, so the
-// browser-local date matches the schedule frame.
 function isoDateOffset(offsetDays: number) {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
@@ -43,6 +44,9 @@ export function ReminderWidget({
   initial: ReminderEntry[];
   telegramLinked: boolean;
 }) {
+  const { locale, dict } = useI18n();
+  const t = dict.dashboard;
+
   const [reminders, setReminders] = useState<ReminderEntry[]>(initial);
   const [date, setDate] = useState(isoDateOffset(0));
   const [time, setTime] = useState("10:00");
@@ -57,7 +61,7 @@ export function ReminderWidget({
     e.preventDefault();
     setError(null);
     if (!text.trim()) {
-      setError("Введіть текст нагадування");
+      setError(t.remEmptyError);
       return;
     }
     setSaving(true);
@@ -69,7 +73,7 @@ export function ReminderWidget({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "Не вдалося зберегти");
+        setError(data.error ?? t.remSaveError);
         return;
       }
       const created: ReminderEntry = await res.json();
@@ -78,7 +82,7 @@ export function ReminderWidget({
       );
       setText("");
     } catch {
-      setError("Не вдалося зберегти");
+      setError(t.remSaveError);
     } finally {
       setSaving(false);
     }
@@ -88,14 +92,14 @@ export function ReminderWidget({
     const prev = reminders;
     setReminders((list) => list.filter((r) => r.id !== id));
     const res = await fetch(`/api/reminders/${id}`, { method: "DELETE" });
-    if (!res.ok) setReminders(prev); // revert on failure
+    if (!res.ok) setReminders(prev);
   }
 
   return (
     <div className="space-y-4">
       {!telegramLinked && (
         <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Підключіть Telegram у налаштуваннях, щоб отримувати нагадування.
+          {t.remConnectTg}
         </p>
       )}
 
@@ -103,7 +107,7 @@ export function ReminderWidget({
         <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Про що нагадати?"
+          placeholder={t.remPlaceholder}
           rows={2}
           className="resize-none"
         />
@@ -121,7 +125,7 @@ export function ReminderWidget({
             size="sm"
             onClick={() => setDate(tomorrow)}
           >
-            Завтра
+            {t.remTomorrow}
           </Button>
           <Button
             type="button"
@@ -129,7 +133,7 @@ export function ReminderWidget({
             size="sm"
             onClick={() => setDate(dayAfter)}
           >
-            Післязавтра
+            {t.remDayAfter}
           </Button>
         </div>
 
@@ -137,14 +141,14 @@ export function ReminderWidget({
 
         <Button type="submit" size="sm" disabled={saving}>
           <Plus className="h-3.5 w-3.5" />
-          {saving ? "Зберігаємо…" : "Додати нагадування"}
+          {saving ? dict.common.saving : t.remAddBtn}
         </Button>
       </form>
 
       <div className="space-y-1 border-t border-border/50 pt-3">
         {reminders.length === 0 ? (
           <p className="text-sm text-muted-foreground py-2 text-center">
-            Запланованих нагадувань немає
+            {t.remEmpty}
           </p>
         ) : (
           reminders.map((r) => (
@@ -158,13 +162,13 @@ export function ReminderWidget({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-medium break-words">{r.text}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{formatRemindAt(r.remindAt)}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">{formatRemindAt(r.remindAt, locale)}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => remove(r.id)}
-                aria-label="Видалити"
+                aria-label={dict.common.delete}
                 className="text-muted-foreground hover:text-destructive transition-colors shrink-0 mt-1"
               >
                 <Trash2 className="h-4 w-4" />
