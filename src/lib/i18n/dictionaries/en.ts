@@ -142,7 +142,7 @@ export const en: Dictionary = {
     recurringLegend: "Recurring",
     oneTimeLegend: "One-time",
     groupLegend: "Group",
-    kyivTimeNote: "All times in Kyiv time",
+    kyivTimeNote: "Time zone: Kyiv",
     emptyTitle: "No available times right now.",
     emptySubtitlePrefix: "Please contact",
     emptySubtitleSuffix: "directly.",
