@@ -1,5 +1,6 @@
 import { formatAmount } from "@/lib/payment-offset";
 import { resolveLessonNoun, adj, cap } from "@/lib/lesson-noun";
+import { formatRecurrencePhrase, normalizeRecurrenceDays } from "@/lib/recurrence-label";
 
 export async function sendTelegramMessage(chatId: string, text: string, botToken?: string) {
   const token = botToken || process.env.TELEGRAM_BOT_TOKEN;
@@ -26,7 +27,8 @@ export async function sendStudentLessonReminder(
   minutesBefore: number,
   teacherName: string,
   isWeekly: boolean,
-  lessonNoun?: string | null
+  lessonNoun?: string | null,
+  recurrenceIntervalDays?: number | null
 ) {
   const noun = resolveLessonNoun(lessonNoun);
   const time = scheduledAt.toLocaleTimeString("uk-UA", {
@@ -40,7 +42,15 @@ export async function sendStudentLessonReminder(
     month: "long",
     timeZone: "UTC", // scheduledAt holds wall-clock time stored as UTC — echo it back, don't shift
   });
-  const typeLabel = isWeekly ? adj("weekly", noun) : adj("oneTime", noun);
+  const interval = isWeekly ? normalizeRecurrenceDays(recurrenceIntervalDays) : null;
+  const typeLabel =
+    interval === null
+      ? adj("oneTime", noun)
+      : interval === 7
+        ? adj("weekly", noun)
+        : interval === 1
+          ? adj("daily", noun)
+          : formatRecurrencePhrase(interval);
   const timeLabel =
     minutesBefore >= 60
       ? `${Math.round(minutesBefore / 60)} год.`
@@ -62,7 +72,8 @@ export async function sendTeacherLessonReminder(
   minutesBefore: number,
   studentName: string,
   isWeekly: boolean,
-  lessonNoun?: string | null
+  lessonNoun?: string | null,
+  recurrenceIntervalDays?: number | null
 ) {
   const noun = resolveLessonNoun(lessonNoun);
   const time = scheduledAt.toLocaleTimeString("uk-UA", {
@@ -76,7 +87,15 @@ export async function sendTeacherLessonReminder(
     month: "long",
     timeZone: "UTC", // scheduledAt holds wall-clock time stored as UTC — echo it back, don't shift
   });
-  const typeLabel = cap(isWeekly ? adj("weekly", noun) : adj("oneTime", noun));
+  const interval = isWeekly ? normalizeRecurrenceDays(recurrenceIntervalDays) : null;
+  const headerLabel =
+    interval === null
+      ? `${cap(adj("oneTime", noun))} ${noun.nom}`
+      : interval === 7
+        ? `${cap(adj("weekly", noun))} ${noun.nom}`
+        : interval === 1
+          ? `${cap(adj("daily", noun))} ${noun.nom}`
+          : `${cap(noun.nom)} (${formatRecurrencePhrase(interval)})`;
   const timeLabel =
     minutesBefore >= 60
       ? `${Math.round(minutesBefore / 60)} год.`
@@ -84,7 +103,7 @@ export async function sendTeacherLessonReminder(
 
   await sendTelegramMessage(
     chatId,
-    `📌 <b>${typeLabel} ${noun.nom} через ${timeLabel}</b>\n\n` +
+    `📌 <b>${headerLabel} через ${timeLabel}</b>\n\n` +
       `👤 Клієнт: <b>${studentName}</b>\n` +
       `📅 ${date}\n` +
       `🕐 ${time}`

@@ -102,9 +102,10 @@ model AvailabilitySlot {
   startTime        String   // "HH:MM"
   endTime          String   // "HH:MM"
   durationMin      Int      @default(60)
-  isRecurring      Boolean  @default(false)
-  recurringGroupId String?  // общий UUID для серии повторяющихся событий
-  isActive         Boolean  @default(true)
+  isRecurring            Boolean  @default(false)
+  recurringGroupId       String?  // общий UUID для серии повторяющихся событий
+  recurrenceIntervalDays Int?     // інтервал повторення в днях (null → 7 для legacy-серій)
+  isActive               Boolean  @default(true)
   isGroup          Boolean  @default(false)
   showAsFree       Boolean  @default(false) // group slots: show as free in public schedule
   studentId        String?

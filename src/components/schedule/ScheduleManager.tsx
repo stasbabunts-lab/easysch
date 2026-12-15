@@ -9,6 +9,22 @@ import { DateInput } from "@/components/ui/DateInput";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Plus, Trash2, User, Users, RefreshCw, Calendar, ChevronLeft, ChevronRight, ChevronDown, AlertTriangle, Eye } from "lucide-react";
+import {
+  DEFAULT_RECURRENCE_DAYS,
+  MAX_RECURRENCE_DAYS,
+  daysWord,
+  formatRecurrenceBadge,
+  formatRecurrencePhrase,
+  parseRecurrenceDays,
+} from "@/lib/recurrence-label";
+
+function sanitizeDaysInput(raw: string): string {
+  const digits = raw.replace(/[^0-9]/g, "").replace(/^0+/, "");
+  if (!digits) return "";
+  const parsed = parseInt(digits, 10);
+  if (parsed > MAX_RECURRENCE_DAYS) return String(MAX_RECURRENCE_DAYS);
+  return String(parsed);
+}
 
 function computeEndTime(startTime: string, durationMin: number): string {
   const [h, m] = startTime.split(":").map(Number);
@@ -46,6 +62,7 @@ interface SlotData {
   durationMin: number;
   isRecurring: boolean;
   recurringGroupId: string | null;
+  recurrenceIntervalDays: number | null;
   studentId: string | null;
   student: StudentInfo | null;
   isGroup: boolean;
@@ -69,6 +86,15 @@ interface EditState {
 
 function cap(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function countCreatedNoun(n: number, noun: NounForms): string {
+  const mod100 = Math.abs(n) % 100;
+  const mod10 = mod100 % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${n} ${noun.genPl}`;
+  if (mod10 === 1) return `${n} ${noun.acc}`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} ${noun.plural}`;
+  return `${n} ${noun.genPl}`;
 }
 
 function timeToMin(t: string) {
@@ -166,6 +192,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       durationMin,
       durationStr: "60",
       isRecurring: false,
+      customDaysStr: "",
       isGroup: false,
       studentId: "",
       groupStudentIds: [] as string[],
@@ -236,6 +263,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
 
   // Recurring toggle confirm
   const [toggleSlot, setToggleSlot] = useState<SlotData | null>(null);
+  const [toggleCustomDaysStr, setToggleCustomDaysStr] = useState("");
   const [toggling, setToggling] = useState(false);
 
   // Past days collapse (only on current window)
@@ -279,6 +307,10 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
   }
 
   // ── Add slot ─────────────────────────────────────────────────────────
+  const customDays = parseRecurrenceDays(newSlot.customDaysStr);
+  const effectiveIsRecurring = newSlot.isRecurring || customDays !== null;
+  const effectiveIntervalDays = customDays ?? DEFAULT_RECURRENCE_DAYS;
+
   async function handleAdd() {
     setAdding(true);
     try {
@@ -290,7 +322,8 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
           startTime: newSlot.startTime,
           endTime: newSlot.endTime,
           durationMin: newSlot.durationMin,
-          isRecurring: newSlot.isRecurring,
+          isRecurring: effectiveIsRecurring,
+          ...(effectiveIsRecurring ? { recurrenceIntervalDays: effectiveIntervalDays } : {}),
           isGroup: newSlot.isGroup,
           studentId: newSlot.isGroup ? null : (newSlot.studentId || null),
           studentIds: newSlot.isGroup ? newSlot.groupStudentIds : undefined,
@@ -301,7 +334,13 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       const created: SlotData[] = await res.json();
       setSlots((prev) => [...prev, ...created]);
       setAddOpen(false);
-      toast.success(newSlot.isRecurring ? `Створено ${created.length} ${noun.genPl} (3 міс.)` : `${cap(noun.acc)} додано`);
+      toast.success(
+        effectiveIsRecurring
+          ? effectiveIntervalDays === DEFAULT_RECURRENCE_DAYS
+            ? `Створено ${countCreatedNoun(created.length, noun)} (3 міс.)`
+            : `Створено ${countCreatedNoun(created.length, noun)} (${formatRecurrencePhrase(effectiveIntervalDays)})`
+          : `${cap(noun.acc)} додано`
+      );
     } catch {
       toast.error("Помилка додавання");
     } finally {
@@ -314,11 +353,16 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
     if (!toggleSlot) return;
     setToggling(true);
     const willBeRecurring = !toggleSlot.isRecurring;
+    const toggleIntervalDays = parseRecurrenceDays(toggleCustomDaysStr) ?? DEFAULT_RECURRENCE_DAYS;
     try {
       const res = await fetch(`/api/schedule/${toggleSlot.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isRecurring: willBeRecurring }),
+        body: JSON.stringify(
+          willBeRecurring
+            ? { isRecurring: true, recurrenceIntervalDays: toggleIntervalDays }
+            : { isRecurring: false }
+        ),
       });
       if (!res.ok) throw new Error();
       const data = await res.json();
@@ -328,14 +372,23 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
           ...prev.filter((s) => s.id !== toggleSlot.id),
           ...data.slots,
         ]);
-        toast.success(`Створено ${data.slots.length} щотижневих ${noun.genPl}`);
+        toast.success(
+          toggleIntervalDays === DEFAULT_RECURRENCE_DAYS
+            ? `Створено ${data.slots.length} щотижневих ${noun.genPl}`
+            : `Створено ${countCreatedNoun(data.slots.length, noun)} (${formatRecurrencePhrase(toggleIntervalDays)})`
+        );
       } else {
         setSlots((prev) =>
-          prev.map((s) => (s.id === toggleSlot.id ? { ...s, isRecurring: false, recurringGroupId: null } : s))
+          prev.map((s) =>
+            s.id === toggleSlot.id
+              ? { ...s, isRecurring: false, recurringGroupId: null, recurrenceIntervalDays: null }
+              : s
+          )
         );
         toast.success(`${cap(noun.nom)} тепер ${noun.oneTimeNom}`);
       }
       setToggleSlot(null);
+      setToggleCustomDaysStr("");
     } catch {
       toast.error("Помилка зміни");
     } finally {
@@ -353,10 +406,13 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       const data = await res.json();
       if (mode === "future" && data.groupId) {
         setSlots((prev) =>
-          prev.filter(
-            (s) =>
-              !(s.recurringGroupId === data.groupId && s.date >= deleteSlot.date)
-          )
+          prev
+            .filter((s) => !(s.recurringGroupId === data.groupId && s.date >= deleteSlot.date))
+            .map((s) =>
+              s.recurringGroupId === data.groupId
+                ? { ...s, isRecurring: false, recurringGroupId: null, recurrenceIntervalDays: null }
+                : s
+            )
         );
         toast.success(`Це і всі майбутні ${noun.plural} видалено`);
       } else {
@@ -522,7 +578,7 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                           slot={slot}
                           onClick={() => openEdit(slot)}
                           onDelete={() => setDeleteSlot(slot)}
-                          onToggleRecurring={() => setToggleSlot(slot)}
+                          onToggleRecurring={() => { setToggleCustomDaysStr(""); setToggleSlot(slot); }}
                           weeklyInstr={noun.weeklyInstr}
                         />
                       ))
@@ -709,20 +765,64 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
                 />
               </div>
             )}
-            {/* Weekly toggle */}
-            <label className="flex items-center gap-3 cursor-pointer rounded-lg border border-border/50 px-4 py-3 hover:bg-muted/50 transition-colors">
-              <input type="checkbox" checked={newSlot.isRecurring}
-                onChange={(e) => setNewSlot((s) => ({ ...s, isRecurring: e.target.checked }))}
-                className="h-4 w-4 rounded border-gray-300" />
-              <div>
-                <p className="text-sm font-medium">Щотижнево</p>
-                <p className="text-xs text-muted-foreground">Повторюється щотижня — серія продовжується автоматично</p>
+            {/* Recurrence: Weekly or Every N days */}
+            <div className="rounded-lg border border-border/50 overflow-hidden">
+              <label className="flex items-center gap-3 cursor-pointer px-4 py-3 hover:bg-muted/50 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={newSlot.isRecurring}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setNewSlot((s) => ({
+                      ...s,
+                      isRecurring: checked,
+                      ...(checked ? { customDaysStr: "" } : {}),
+                    }));
+                  }}
+                  className="h-4 w-4 rounded border-gray-300"
+                />
+                <div>
+                  <p className="text-sm font-medium">Щотижнево</p>
+                  <p className="text-xs text-muted-foreground">Повторюється щотижня — серія продовжується автоматично</p>
+                </div>
+                <RefreshCw className={`h-4 w-4 ml-auto shrink-0 ${newSlot.isRecurring ? "text-emerald-500" : "text-muted-foreground/40"}`} />
+              </label>
+              <div className={`border-t border-border/50 px-4 py-2.5 transition-colors ${customDays !== null ? "bg-emerald-50/40" : ""}`}>
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="custom-recurrence-days" className="text-sm font-medium shrink-0">
+                    Кожні:
+                  </Label>
+                  <Input
+                    id="custom-recurrence-days"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="—"
+                    value={newSlot.customDaysStr}
+                    onChange={(e) => {
+                      const clean = sanitizeDaysInput(e.target.value);
+                      setNewSlot((s) => ({
+                        ...s,
+                        customDaysStr: clean,
+                        ...(clean ? { isRecurring: false } : {}),
+                      }));
+                    }}
+                    className="w-16 h-8 text-center text-sm"
+                  />
+                  <span className="text-sm text-muted-foreground">
+                    {customDays !== null ? daysWord(customDays) : "днів"}
+                  </span>
+                  <RefreshCw className={`h-4 w-4 ml-auto shrink-0 ${customDays !== null ? "text-emerald-500" : "text-muted-foreground/40"}`} />
+                </div>
+                {customDays !== null && (
+                  <p className="text-xs text-muted-foreground mt-1.5">
+                    Повторюється {formatRecurrencePhrase(customDays)} — серія продовжується автоматично
+                  </p>
+                )}
               </div>
-              <RefreshCw className={`h-4 w-4 ml-auto ${newSlot.isRecurring ? "text-emerald-500" : "text-muted-foreground/40"}`} />
-            </label>
+            </div>
             <div className="flex gap-2 pt-1">
               <Button onClick={handleAdd} disabled={adding} className="flex-1">
-                {adding ? "Створюємо..." : newSlot.isRecurring ? "Створити серію" : "Створити"}
+                {adding ? "Створюємо..." : effectiveIsRecurring ? "Створити серію" : "Створити"}
               </Button>
               <Button variant="outline" onClick={() => setAddOpen(false)}>Скасувати</Button>
             </div>
@@ -731,36 +831,75 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
       </Dialog>
 
       {/* ── Toggle Recurring Confirm ── */}
-      <Dialog open={!!toggleSlot} onOpenChange={(o) => !o && setToggleSlot(null)}>
+      <Dialog open={!!toggleSlot} onOpenChange={(o) => { if (!o) { setToggleSlot(null); setToggleCustomDaysStr(""); } }}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>
-              {toggleSlot?.isRecurring ? `Зробити ${noun.oneTimeInstr}?` : `Зробити ${noun.weeklyInstr}?`}
-            </DialogTitle>
-          </DialogHeader>
-          {toggleSlot && (
-            <div className="space-y-4 pt-2">
-              <div className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
-                <p className="font-medium">{formatDayLabel(toggleSlot.date)}</p>
-                <p className="text-muted-foreground">{toggleSlot.startTime} – {toggleSlot.endTime}</p>
-              </div>
-              {toggleSlot.isRecurring ? (
-                <p className="text-sm text-muted-foreground">
-                  {cap(noun.acc)} буде відв&apos;язано від серії і зроблено {noun.oneTimeInstr}.
-                </p>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {cap(noun.nom)} стане <strong>{noun.weeklyInstr}</strong> і повторюватиметься регулярно — серія продовжується автоматично.
-                </p>
-              )}
-              <div className="flex gap-2">
-                <Button onClick={confirmToggle} disabled={toggling} className="flex-1">
-                  {toggling ? "..." : "Підтвердити"}
-                </Button>
-                <Button variant="outline" onClick={() => setToggleSlot(null)}>Скасувати</Button>
-              </div>
-            </div>
-          )}
+          {(() => {
+            const toggleCustomDays = parseRecurrenceDays(toggleCustomDaysStr);
+            const isCustomToggle = toggleCustomDays !== null && toggleCustomDays !== DEFAULT_RECURRENCE_DAYS;
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {toggleSlot?.isRecurring
+                      ? `Зробити ${noun.oneTimeInstr}?`
+                      : isCustomToggle
+                        ? `Повторювати ${formatRecurrencePhrase(toggleCustomDays)}?`
+                        : `Зробити ${noun.weeklyInstr}?`}
+                  </DialogTitle>
+                </DialogHeader>
+                {toggleSlot && (
+                  <div className="space-y-4 pt-2">
+                    <div className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
+                      <p className="font-medium">{formatDayLabel(toggleSlot.date)}</p>
+                      <p className="text-muted-foreground">{toggleSlot.startTime} – {toggleSlot.endTime}</p>
+                    </div>
+                    {toggleSlot.isRecurring ? (
+                      <p className="text-sm text-muted-foreground">
+                        {cap(noun.acc)} буде відв&apos;язано від серії і зроблено {noun.oneTimeInstr}.
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-sm text-muted-foreground">
+                          {isCustomToggle ? (
+                            <>
+                              {cap(noun.nom)} повторюватиметься <strong>{formatRecurrencePhrase(toggleCustomDays)}</strong> — серія продовжується автоматично.
+                            </>
+                          ) : (
+                            <>
+                              {cap(noun.nom)} стане <strong>{noun.weeklyInstr}</strong> і повторюватиметься регулярно — серія продовжується автоматично.
+                            </>
+                          )}
+                        </p>
+                        <div className="flex items-center gap-2 rounded-lg border border-border/50 px-3 py-2">
+                          <Label htmlFor="toggle-recurrence-days" className="text-xs font-medium shrink-0">
+                            Або кожні:
+                          </Label>
+                          <Input
+                            id="toggle-recurrence-days"
+                            type="text"
+                            inputMode="numeric"
+                            placeholder="7"
+                            value={toggleCustomDaysStr}
+                            onChange={(e) => setToggleCustomDaysStr(sanitizeDaysInput(e.target.value))}
+                            className="w-16 h-8 text-center text-sm"
+                          />
+                          <span className="text-xs text-muted-foreground">
+                            {toggleCustomDays !== null ? daysWord(toggleCustomDays) : "днів"}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                    <div className="flex gap-2">
+                      <Button onClick={confirmToggle} disabled={toggling} className="flex-1">
+                        {toggling ? "..." : "Підтвердити"}
+                      </Button>
+                      <Button variant="outline" onClick={() => { setToggleSlot(null); setToggleCustomDaysStr(""); }}>Скасувати</Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
@@ -927,7 +1066,12 @@ export function ScheduleManager({ students: initialStudents, weekStartsMonday, s
               {/* applyTo — recurring only */}
               {editState.slot.isRecurring && (
                 <div className="space-y-2">
-                  <Label className="text-xs">Застосувати до</Label>
+                  <Label className="text-xs">
+                    Застосувати до{" "}
+                    <span className="text-muted-foreground font-normal">
+                      ({formatRecurrencePhrase(editState.slot.recurrenceIntervalDays)})
+                    </span>
+                  </Label>
                   <div className="flex gap-2">
                     {(["one", "future"] as const).map((v) => (
                       <button
@@ -1297,15 +1441,20 @@ function SlotRow({ slot, onClick, onDelete, onToggleRecurring, weeklyInstr }: Sl
         )}
       </div>
 
-      {/* Weekly toggle */}
-      <button
-        onClick={(e) => { e.stopPropagation(); onToggleRecurring(); }}
-        title={isRecurring ? "Щотижнево — натисніть щоб змінити" : `Разово — натисніть щоб зробити ${weeklyInstr}`}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors shrink-0 ${colors.badge}`}
-      >
-        <RefreshCw className="h-3 w-3" />
-        {isRecurring ? "Щотижнево" : "Разове"}
-      </button>
+      {/* Recurrence toggle */}
+      {(() => {
+        const recurrenceLabel = formatRecurrenceBadge(slot.recurrenceIntervalDays);
+        return (
+          <button
+            onClick={(e) => { e.stopPropagation(); onToggleRecurring(); }}
+            title={isRecurring ? `${recurrenceLabel} — натисніть щоб змінити` : `Разово — натисніть щоб зробити ${weeklyInstr}`}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors shrink-0 whitespace-nowrap ${colors.badge}`}
+          >
+            <RefreshCw className="h-3 w-3 shrink-0" />
+            {isRecurring ? recurrenceLabel : "Разове"}
+          </button>
+        );
+      })()}
 
       {/* Delete */}
       <button

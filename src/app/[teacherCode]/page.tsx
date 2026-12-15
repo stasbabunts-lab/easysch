@@ -1,6 +1,11 @@
 import { notFound } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { CalendarDays } from "lucide-react";
+import {
+  formatRecurrenceBadge,
+  formatRecurrencePhrase,
+  normalizeRecurrenceDays,
+} from "@/lib/recurrence-label";
 
 interface Slot {
   date: string;
@@ -8,6 +13,7 @@ interface Slot {
   endTime: string;
   durationMin: number;
   isRecurring: boolean;
+  recurrenceIntervalDays?: number | null;
   isGroup: boolean;
 }
 
@@ -44,6 +50,9 @@ export default async function PublicSchedulePage({
 
   const grouped = groupByDate(data.slots);
   const dates = Array.from(grouped.keys()).sort();
+  const hasCustomInterval = data.slots.some(
+    (s) => s.isRecurring && normalizeRecurrenceDays(s.recurrenceIntervalDays) !== 7
+  );
 
   return (
     <div className="min-h-screen p-4 md:p-8 pb-8">
@@ -85,7 +94,7 @@ export default async function PublicSchedulePage({
         <div className="flex items-center gap-4 text-xs text-muted-foreground justify-center flex-wrap">
           <div className="flex items-center gap-1.5">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-            Щотижнево
+            {hasCustomInterval ? "Регулярно" : "Щотижнево"}
           </div>
           <div className="flex items-center gap-1.5">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-blue-500"></span>
@@ -126,8 +135,23 @@ export default async function PublicSchedulePage({
                         : slot.isRecurring
                           ? { card: "bg-emerald-50 text-emerald-700 border-emerald-200", badge: "bg-emerald-100 text-emerald-700" }
                           : { card: "bg-blue-50 text-blue-700 border-blue-200", badge: "bg-blue-100 text-blue-700" };
-                      const label = slot.isGroup ? "👥" : slot.isRecurring ? "🔁" : "1×";
-                      const title = slot.isGroup ? "Групове" : slot.isRecurring ? "Щотижнево" : "Разове";
+                      const interval = slot.isRecurring
+                        ? normalizeRecurrenceDays(slot.recurrenceIntervalDays)
+                        : null;
+                      const label = slot.isGroup
+                        ? "👥"
+                        : interval === null
+                          ? "1×"
+                          : interval === 7
+                            ? "🔁"
+                            : `🔁 ${formatRecurrencePhrase(interval)}`;
+                      const title = slot.isGroup
+                        ? interval !== null
+                          ? `Групове · ${formatRecurrenceBadge(interval)}`
+                          : "Групове"
+                        : interval !== null
+                          ? formatRecurrenceBadge(interval)
+                          : "Разове";
                       return (
                         <div
                           key={i}

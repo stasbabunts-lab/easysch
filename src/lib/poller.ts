@@ -259,7 +259,8 @@ export async function pollPayments(teacherId: string): Promise<number> {
           bestWindow,
           teacher.name,
           slot.isRecurring,
-          teacher.lessonNoun
+          teacher.lessonNoun,
+          slot.recurrenceIntervalDays
         ).catch(() => null);
         await logNotification({
           teacherId,
@@ -281,7 +282,8 @@ export async function pollPayments(teacherId: string): Promise<number> {
           bestWindow,
           slot.student.name,
           slot.isRecurring,
-          teacher.lessonNoun
+          teacher.lessonNoun,
+          slot.recurrenceIntervalDays
         ).catch(() => null);
         await prisma.lesson.update({ where: { id: lesson.id }, data: { reminderSentTeacher: true } });
       }
@@ -319,7 +321,8 @@ export async function pollPayments(teacherId: string): Promise<number> {
             bestWindow,
             teacher.name,
             slot.isRecurring,
-            teacher.lessonNoun
+            teacher.lessonNoun,
+            slot.recurrenceIntervalDays
           ).catch(() => null);
           await logNotification({
             teacherId,
@@ -346,7 +349,8 @@ export async function pollPayments(teacherId: string): Promise<number> {
             bestWindow,
             `Група: ${studentNames}`,
             slot.isRecurring,
-            teacher.lessonNoun
+            teacher.lessonNoun,
+            slot.recurrenceIntervalDays
           ).catch(() => null);
           await prisma.lesson.updateMany({
             where: { slotId: slot.id },

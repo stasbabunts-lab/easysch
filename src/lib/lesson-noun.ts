@@ -93,13 +93,18 @@ export function normalizeLessonNounInput(raw?: string | null): string {
 // by gender ("найближчі заняття" / "найближчі консультації"), so plural phrases
 // are written out literally at the call site.
 
-type AdjKind = "weekly" | "oneTime" | "group" | "nearest" | "each";
+type AdjKind = "weekly" | "daily" | "oneTime" | "group" | "nearest" | "each";
 
 const ADJECTIVES: Record<AdjKind, Record<"nom" | "gen" | "instr", Record<Gender, string>>> = {
   weekly: {
     nom:   { m: "щотижневий",   f: "щотижнева",  n: "щотижневе" },
     gen:   { m: "щотижневого",  f: "щотижневої", n: "щотижневого" },
     instr: { m: "щотижневим",   f: "щотижневою", n: "щотижневим" },
+  },
+  daily: {
+    nom:   { m: "щоденний",   f: "щоденна",  n: "щоденне" },
+    gen:   { m: "щоденного",  f: "щоденної", n: "щоденного" },
+    instr: { m: "щоденним",   f: "щоденною", n: "щоденним" },
   },
   oneTime: {
     nom:   { m: "разовий",   f: "разова",  n: "разове" },
