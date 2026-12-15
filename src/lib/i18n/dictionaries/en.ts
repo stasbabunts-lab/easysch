@@ -178,6 +178,7 @@ export const en: Dictionary = {
   schedule: {
     title: "Schedule",
     subtitle: "Manage your schedule. Clients see available times via your link.",
+    publicScheduleBtn: "Public schedule",
     todayBtn: "Today",
     todayBadge: "today",
     addBtnPrefix: "Add",

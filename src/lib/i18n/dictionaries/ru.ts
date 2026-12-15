@@ -178,6 +178,7 @@ export const ru: Dictionary = {
   schedule: {
     title: "Расписание",
     subtitle: "Управляйте расписанием. Клиенты видят его по вашей ссылке.",
+    publicScheduleBtn: "Публичное расписание",
     todayBtn: "Сегодня",
     todayBadge: "сегодня",
     addBtnPrefix: "Добавить",

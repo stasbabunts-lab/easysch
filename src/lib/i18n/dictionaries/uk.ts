@@ -176,6 +176,7 @@ export const uk = {
   schedule: {
     title: "Розклад",
     subtitle: "Керуйте розкладом. Клієнти бачать його за вашим кодом.",
+    publicScheduleBtn: "Публічний розклад",
     todayBtn: "Сьогодні",
     todayBadge: "сьогодні",
     addBtnPrefix: "Додати",
