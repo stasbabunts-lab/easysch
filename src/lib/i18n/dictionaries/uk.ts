@@ -140,7 +140,7 @@ export const uk = {
     recurringLegend: "Регулярно",
     oneTimeLegend: "Разове",
     groupLegend: "Групове",
-    kyivTimeNote: "Часовий пояс: київський",
+    timeZoneLabel: "Часовий пояс",
     emptyTitle: "Вільного часу поки немає.",
     emptySubtitlePrefix: "Зв'яжіться з",
     emptySubtitleSuffix: "особисто.",

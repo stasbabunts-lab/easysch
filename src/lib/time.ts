@@ -18,8 +18,7 @@
 
 const TZ = "Europe/Kyiv";
 
-/** Current Kyiv wall-clock as a Date whose getTime()/toISOString fields are the Kyiv values. */
-export function kyivNow(): Date {
+function kyivWallUtcMs(at: Date): number {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TZ,
     hourCycle: "h23",
@@ -29,12 +28,27 @@ export function kyivNow(): Date {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(at);
   const p: Record<string, string> = {};
   for (const part of parts) p[part.type] = part.value;
-  return new Date(
-    Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second)
-  );
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+}
+
+/** Current Kyiv wall-clock as a Date whose getTime()/toISOString fields are the Kyiv values. */
+export function kyivNow(): Date {
+  return new Date(kyivWallUtcMs(new Date()));
+}
+
+/** Kyiv UTC offset label at the given instant, e.g. "UTC+2" (winter) or "UTC+3" (summer). */
+export function kyivUtcOffset(at: Date = new Date()): string {
+  const offsetMin = Math.round((kyivWallUtcMs(at) - at.getTime()) / 60_000);
+  const sign = offsetMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMin);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return m === 0
+    ? `UTC${sign}${h}`
+    : `UTC${sign}${h}:${String(m).padStart(2, "0")}`;
 }
 
 /** Kyiv "today" as "YYYY-MM-DD". */

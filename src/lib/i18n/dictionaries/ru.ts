@@ -142,7 +142,7 @@ export const ru: Dictionary = {
     recurringLegend: "Регулярно",
     oneTimeLegend: "Разовое",
     groupLegend: "Групповое",
-    kyivTimeNote: "Часовой пояс: киевский",
+    timeZoneLabel: "Часовой пояс",
     emptyTitle: "Свободного времени пока нет.",
     emptySubtitlePrefix: "Свяжитесь с",
     emptySubtitleSuffix: "лично.",

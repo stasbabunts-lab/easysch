@@ -8,6 +8,7 @@ import {
 } from "@/lib/recurrence-label";
 import { intlLocale, normalizeLocale, type Locale } from "@/lib/i18n/types";
 import { getDict } from "@/lib/i18n/dictionaries";
+import { kyivUtcOffset } from "@/lib/time";
 
 interface Slot {
   date: string;
@@ -119,7 +120,7 @@ export default async function PublicSchedulePage({
 
         {dates.length > 0 && (
           <p className="text-center text-xs text-muted-foreground">
-            {t.kyivTimeNote}
+            {t.timeZoneLabel}: {kyivUtcOffset()}
           </p>
         )}
 
