@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatAmount } from "@/lib/payment-offset";
-import { getStudentBalance, GROUP_BILLING_START } from "@/lib/balance";
+import { getStudentBalance, GROUP_BILLING_START, paymentCreditedAmount } from "@/lib/balance";
 import { kyivToday, kyivCurrentTime } from "@/lib/time";
 import { StudentActions } from "@/components/students/StudentActions";
 import { PriceField, GroupPriceField, NotesField, PaymentDetailsField, PhoneField } from "@/components/students/StudentEditableFields";
@@ -48,6 +48,8 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
           select: {
             id: true,
             amountReceived: true,
+            creditedAmount: true,
+            source: true,
             confirmedAt: true,
             isIgnored: true,
           },
@@ -239,7 +241,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
                       })}
                     </p>
                     <p className={`text-sm font-semibold tabular-nums ${p.isIgnored ? "line-through text-muted-foreground" : "text-emerald-600"}`}>
-                      +{formatAmount(p.amountReceived - student.paymentOffset, locale)}
+                      +{formatAmount(paymentCreditedAmount(p, student.paymentOffset), locale)}
                     </p>
                   </div>
                 ))}

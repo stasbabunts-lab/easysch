@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { formatOffset } from "@/lib/payment-offset";
-import { getStudentBalance } from "@/lib/balance";
+import { getStudentBalance, paymentCreditedAmount } from "@/lib/balance";
 import { kyivDateOffset } from "@/lib/time";
 
 // GET /api/payments
@@ -72,26 +72,39 @@ export async function GET() {
     return b.lastSlotDate.localeCompare(a.lastSlotDate);
   });
 
-  // Transaction history — all payments including ignored ones
-  const payments = await prisma.payment.findMany({
-    where: { teacherId },
-    include: { student: { select: { name: true, paymentOffset: true } } },
-    orderBy: { confirmedAt: "desc" },
-    take: 100,
-  });
+  // Transaction history — all payments including ignored ones, plus full list
+  // of non-archived students for manual assignment on ignored transactions.
+  const [payments, allStudentsRaw] = await Promise.all([
+    prisma.payment.findMany({
+      where: { teacherId },
+      include: { student: { select: { name: true, paymentOffset: true } } },
+      orderBy: { confirmedAt: "desc" },
+      take: 100,
+    }),
+    prisma.student.findMany({
+      where: { teacherId, isArchived: false },
+      select: { id: true, name: true, paymentOffset: true },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+
+  const allStudents = allStudentsRaw.map((s) => ({
+    id: s.id,
+    name: s.name,
+    offsetFormatted: formatOffset(s.paymentOffset),
+  }));
 
   const transactions = payments.map((p) => ({
     id: p.id,
+    studentId: p.studentId,
     studentName: p.student?.name ?? "—",
     amountReceived: p.amountReceived,
-    amountReal: p.student && p.source !== "manual"
-      ? p.amountReceived - p.student.paymentOffset
-      : p.amountReceived,
+    amountReal: paymentCreditedAmount(p, p.student?.paymentOffset),
     confirmedAt: p.confirmedAt,
     source: p.source,
     isIgnored: p.isIgnored,
     notes: p.notes,
   }));
 
-  return NextResponse.json({ clients, transactions, bankConnected });
+  return NextResponse.json({ clients, allStudents, transactions, bankConnected });
 }

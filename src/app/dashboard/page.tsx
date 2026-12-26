@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatAmount } from "@/lib/payment-offset";
+import { paymentCreditedAmount } from "@/lib/balance";
 import { kyivNow } from "@/lib/time";
 import { CalendarDays, Users, CreditCard, TrendingUp, Clock, Bell } from "lucide-react";
 import { resolveLessonNoun, cap } from "@/lib/lesson-noun";
@@ -126,7 +127,7 @@ export default async function DashboardPage() {
         },
         payments: {
           where: { isIgnored: false },
-          select: { amountReceived: true },
+          select: { amountReceived: true, creditedAmount: true, source: true },
         },
       },
     }),
@@ -148,7 +149,7 @@ export default async function DashboardPage() {
 
   const totalDebt = studentsForDebt.reduce((sum, s) => {
     const totalOwed = s.slots.length * s.lessonPrice;
-    const totalPaid = s.payments.reduce((p, pay) => p + pay.amountReceived - s.paymentOffset, 0);
+    const totalPaid = s.payments.reduce((p, pay) => p + paymentCreditedAmount(pay, s.paymentOffset), 0);
     const effectiveBalance = totalPaid - totalOwed + s.balanceAdjustmentKopecks;
     return sum + (effectiveBalance < 0 ? -effectiveBalance : 0);
   }, 0);

@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatAmount, formatAmountWhole } from "@/lib/format";
 import Link from "next/link";
-import { RefreshCw, Users, ArrowDownLeft, Check, X, ChevronDown, MessageSquare } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
+import { RefreshCw, Users, ArrowDownLeft, Check, X, ChevronDown, MessageSquare, Search } from "lucide-react";
 import { GuideButton } from "@/components/layout/GuideButton";
 import { getLessonNouns, DEFAULT_LESSON_NOUN_KEY, resolveLessonNoun } from "@/lib/lesson-noun";
 import { useI18n } from "@/lib/i18n/context";
@@ -30,8 +31,15 @@ interface ActiveClient {
   openRequestTotal: number;
 }
 
+interface StudentOption {
+  id: string;
+  name: string;
+  offsetFormatted: string;
+}
+
 interface TxItem {
   id: string;
+  studentId: string | null;
   studentName: string;
   amountReceived: number;
   amountReal: number;
@@ -43,6 +51,7 @@ interface TxItem {
 
 interface PaymentsData {
   clients: ActiveClient[];
+  allStudents: StudentOption[];
   transactions: TxItem[];
   bankConnected: boolean;
 }
@@ -339,6 +348,185 @@ function RequestCell({ client, onSaved }: { client: ActiveClient; onSaved: (upda
   );
 }
 
+// ── Credit-to-client popover for ignored transactions ─────────────────────────
+
+interface CreditClientPopoverProps {
+  tx: TxItem;
+  students: StudentOption[];
+  bankConnected: boolean;
+  disabled?: boolean;
+  onAssign: (tx: TxItem, student: StudentOption) => void;
+}
+
+function CreditClientPopover({
+  tx,
+  students,
+  bankConnected,
+  disabled,
+  onAssign,
+}: CreditClientPopoverProps) {
+  const { locale, dict } = useI18n();
+  const t = dict.payments;
+  const dateLoc = intlLocale(locale);
+
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const showSearch = students.length > 5;
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filtered = normalizedQuery
+    ? students.filter(
+        (s) =>
+          s.name.toLowerCase().includes(normalizedQuery) ||
+          s.offsetFormatted.toLowerCase().includes(normalizedQuery)
+      )
+    : students;
+
+  const suggested = tx.studentId ? filtered.find((s) => s.id === tx.studentId) ?? null : null;
+  const others = filtered
+    .filter((s) => s.id !== suggested?.id)
+    .sort((a, b) => a.name.localeCompare(b.name, dateLoc));
+
+  const ordered = suggested ? [suggested, ...others] : others;
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen) setQuery("");
+  }
+
+  function handleSelect(student: StudentOption) {
+    setOpen(false);
+    setQuery("");
+    onAssign(tx, student);
+  }
+
+  function handleListKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-student-item]");
+    if (!buttons || buttons.length === 0) return;
+    e.preventDefault();
+    const list = Array.from(buttons);
+    const activeIndex = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") {
+      const next = activeIndex < 0 ? 0 : (activeIndex + 1) % list.length;
+      list[next].focus();
+    } else {
+      const prev = activeIndex <= 0 ? list.length - 1 : activeIndex - 1;
+      list[prev].focus();
+    }
+  }
+
+  return (
+    <Popover.Root open={open} onOpenChange={handleOpenChange}>
+      <Popover.Trigger
+        type="button"
+        disabled={disabled}
+        className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md transition-colors whitespace-nowrap border text-emerald-600 border-emerald-200 hover:bg-emerald-50 hover:border-emerald-300 data-[popup-open]:bg-emerald-50 data-[popup-open]:border-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:opacity-50"
+      >
+        <span>{t.assignTx}</span>
+        <ChevronDown
+          className={`h-3 w-3 opacity-75 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          collisionPadding={8}
+          className="isolate z-50"
+        >
+          <Popover.Popup
+            initialFocus={(openType) =>
+              showSearch && openType !== "touch"
+                ? searchRef.current
+                : openType === "keyboard"
+            }
+            onKeyDown={handleListKeyDown}
+            className="w-64 max-w-[calc(100vw-1rem)] rounded-lg border border-border bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/5 outline-none overflow-hidden origin-(--transform-origin) duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+          >
+            <div className="px-3 py-2 border-b border-border/60 bg-muted/30 flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">{t.assignTxTitle}</span>
+              <span className="text-xs font-semibold text-emerald-600 tabular-nums">
+                +{formatAmount(tx.amountReal, locale)}
+              </span>
+            </div>
+
+            {showSearch && (
+              <div className="p-2 border-b border-border/50">
+                <div className="relative">
+                  <Search
+                    className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && ordered.length === 1) {
+                        e.preventDefault();
+                        handleSelect(ordered[0]);
+                      }
+                    }}
+                    placeholder={t.assignSearchPlaceholder}
+                    className="w-full h-8 rounded-md border border-input bg-background pl-8 pr-2.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div ref={listRef} className="max-h-60 overflow-y-auto p-1">
+              {ordered.length === 0 ? (
+                <p className="px-2.5 py-4 text-center text-xs text-muted-foreground">
+                  {t.assignNoClients}
+                </p>
+              ) : (
+                ordered.map((student, idx) => {
+                  const isSuggested = suggested?.id === student.id;
+                  const showDividerAfter = isSuggested && others.length > 0;
+                  return (
+                    <div key={student.id}>
+                      <button
+                        type="button"
+                        data-student-item=""
+                        onClick={() => handleSelect(student)}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none transition-colors"
+                      >
+                        <span className="min-w-0 flex items-center gap-1.5">
+                          <span className="truncate font-medium">{student.name}</span>
+                          {isSuggested && tx.notes && (
+                            <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              {t.assignSuggestedHint}
+                            </span>
+                          )}
+                        </span>
+                        {bankConnected && (
+                          <span className="font-mono text-[11px] text-muted-foreground shrink-0">
+                            {student.offsetFormatted}
+                          </span>
+                        )}
+                      </button>
+                      {showDividerAfter && idx === 0 && (
+                        <hr aria-hidden="true" className="my-1 border-0 h-px bg-border/60" />
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function PaymentsPage() {
@@ -346,9 +534,10 @@ export default function PaymentsPage() {
   const t = dict.payments;
   const c = dict.common;
 
-  const [data, setData] = useState<PaymentsData>({ clients: [], transactions: [], bankConnected: false });
+  const [data, setData] = useState<PaymentsData>({ clients: [], allStudents: [], transactions: [], bankConnected: false });
   const [loading, setLoading] = useState(true);
   const [polling, setPolling] = useState(false);
+  const [savingTxId, setSavingTxId] = useState<string | null>(null);
 
   const [msgOpen, setMsgOpen] = useState(false);
   const [paymentDetails, setPaymentDetails] = useState("");
@@ -403,7 +592,14 @@ export default function PaymentsPage() {
     }
   }
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/payments")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => { if (active && json) setData(json); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   function updateClient(updated: ActiveClient) {
     setData((prev) => ({
@@ -412,35 +608,73 @@ export default function PaymentsPage() {
     }));
   }
 
-  async function toggleIgnore(tx: TxItem) {
-    const next = !tx.isIgnored;
+  async function excludeTransaction(tx: TxItem) {
+    setSavingTxId(tx.id);
     setData((prev) => ({
       ...prev,
       transactions: prev.transactions.map((item) =>
-        item.id === tx.id ? { ...item, isIgnored: next } : item
+        item.id === tx.id ? { ...item, isIgnored: true } : item
       ),
     }));
     try {
       const res = await fetch(`/api/payments/${tx.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isIgnored: next }),
+        body: JSON.stringify({ isIgnored: true }),
       });
       if (!res.ok) throw new Error();
       const fresh = await fetch("/api/payments");
       if (fresh.ok) {
         const freshData = await fresh.json();
-        setData((prev) => ({ ...prev, clients: freshData.clients }));
+        setData(freshData);
       }
-      toast.success(next ? t.txExcluded : t.txRestored);
+      toast.success(t.txExcluded);
     } catch {
       setData((prev) => ({
         ...prev,
         transactions: prev.transactions.map((item) =>
-          item.id === tx.id ? { ...item, isIgnored: !next } : item
+          item.id === tx.id ? tx : item
         ),
       }));
       toast.error(c.error);
+    } finally {
+      setSavingTxId(null);
+    }
+  }
+
+  async function assignTransaction(tx: TxItem, student: StudentOption) {
+    setSavingTxId(tx.id);
+    setData((prev) => ({
+      ...prev,
+      transactions: prev.transactions.map((item) =>
+        item.id === tx.id
+          ? { ...item, isIgnored: false, studentId: student.id, studentName: student.name, notes: null }
+          : item
+      ),
+    }));
+    try {
+      const res = await fetch(`/api/payments/${tx.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId: student.id, isIgnored: false }),
+      });
+      if (!res.ok) throw new Error();
+      const fresh = await fetch("/api/payments");
+      if (fresh.ok) {
+        const freshData = await fresh.json();
+        setData(freshData);
+      }
+      toast.success(`${t.txCreditedPrefix} ${student.name}`);
+    } catch {
+      setData((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((item) =>
+          item.id === tx.id ? tx : item
+        ),
+      }));
+      toast.error(c.error);
+    } finally {
+      setSavingTxId(null);
     }
   }
 
@@ -464,7 +698,7 @@ export default function PaymentsPage() {
     }
   }
 
-  const { clients, transactions, bankConnected } = data;
+  const { clients, allStudents, transactions, bankConnected } = data;
 
   return (
     <div className="space-y-6">
@@ -699,12 +933,24 @@ export default function PaymentsPage() {
                       <span className={`text-sm font-semibold ${tx.isIgnored ? "text-muted-foreground" : "text-emerald-600"}`}>
                         +{formatAmount(tx.amountReal, locale)}
                       </span>
-                      <button
-                        onClick={() => toggleIgnore(tx)}
-                        className={`text-xs px-2 py-1 rounded-md transition-colors whitespace-nowrap border ${tx.isIgnored ? "text-emerald-600 border-emerald-200 hover:bg-emerald-50" : "text-muted-foreground border-border hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5"}`}
-                      >
-                        {tx.isIgnored ? t.restoreTx : t.notPaymentTx}
-                      </button>
+                      {tx.isIgnored ? (
+                        <CreditClientPopover
+                          tx={tx}
+                          students={allStudents}
+                          bankConnected={bankConnected}
+                          disabled={savingTxId === tx.id}
+                          onAssign={assignTransaction}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={savingTxId === tx.id}
+                          onClick={() => excludeTransaction(tx)}
+                          className="text-xs px-2 py-1 rounded-md transition-colors whitespace-nowrap border text-muted-foreground border-border hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5 disabled:opacity-50"
+                        >
+                          {t.notPaymentTx}
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -716,7 +962,7 @@ export default function PaymentsPage() {
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">{t.dateTimeCol}</th>
                       <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">{t.clientCol}</th>
                       <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs w-36">{t.amountCol}</th>
-                      <th className="px-4 py-2.5 w-24" />
+                      <th className="px-4 py-2.5 w-32" />
                     </tr>
                   </thead>
                   <tbody>
@@ -733,12 +979,24 @@ export default function PaymentsPage() {
                           <span className={`font-semibold ${tx.isIgnored ? "text-muted-foreground" : "text-emerald-600"}`}>+{formatAmount(tx.amountReal, locale)}</span>
                         </td>
                         <td className="px-3 py-3 text-right">
-                          <button
-                            onClick={() => toggleIgnore(tx)}
-                            className={`text-xs px-2 py-1 rounded-md transition-colors border whitespace-nowrap ${tx.isIgnored ? "text-emerald-600 border-emerald-200 hover:bg-emerald-50" : "text-muted-foreground border-border hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5"}`}
-                          >
-                            {tx.isIgnored ? t.restoreTx : t.notPaymentTx}
-                          </button>
+                          {tx.isIgnored ? (
+                            <CreditClientPopover
+                              tx={tx}
+                              students={allStudents}
+                              bankConnected={bankConnected}
+                              disabled={savingTxId === tx.id}
+                              onAssign={assignTransaction}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={savingTxId === tx.id}
+                              onClick={() => excludeTransaction(tx)}
+                              className="text-xs px-2 py-1 rounded-md transition-colors border whitespace-nowrap text-muted-foreground border-border hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5 disabled:opacity-50"
+                            >
+                              {t.notPaymentTx}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

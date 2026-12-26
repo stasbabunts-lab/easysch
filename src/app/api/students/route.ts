@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { assignPaymentOffset } from "@/lib/payment-offset";
+import { paymentCreditedAmount } from "@/lib/balance";
 import { generateUniqueStudentCode } from "@/lib/student-code";
 
 export async function GET() {
@@ -13,7 +14,10 @@ export async function GET() {
     orderBy: { createdAt: "asc" },
     include: {
       _count: { select: { lessons: true } },
-      payments: { select: { amountReceived: true } },
+      payments: {
+        where: { isIgnored: false },
+        select: { amountReceived: true, creditedAmount: true, source: true },
+      },
       paymentRequests: {
         where: { fulfilledBy: null },
         select: { amountTotal: true },
@@ -24,7 +28,7 @@ export async function GET() {
   return NextResponse.json(
     students.map((s) => ({
       ...s,
-      totalPaid: s.payments.reduce((sum, p) => sum + p.amountReceived, 0),
+      totalPaid: s.payments.reduce((sum, p) => sum + paymentCreditedAmount(p, s.paymentOffset), 0),
       totalOwed: s.paymentRequests.reduce((sum, r) => sum + r.amountTotal, 0),
     }))
   );

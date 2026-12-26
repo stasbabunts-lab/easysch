@@ -243,6 +243,7 @@ model Payment {
   paymentRequestId String?         @unique
   paymentRequest   PaymentRequest? @relation(fields: [paymentRequestId], references: [id])
   amountReceived   Int
+  creditedAmount   Int?            // explicit credited sum in kopecks when manually assigned/reassigned
   bankTxId         String?         @unique
   matchedAt        DateTime?
   confirmedAt      DateTime        @default(now())

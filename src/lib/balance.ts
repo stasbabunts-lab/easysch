@@ -36,6 +36,23 @@ export interface StudentBalance {
 }
 
 /**
+ * Effective amount (in kopecks) credited to a student for a Payment row.
+ * - `creditedAmount` (set when a teacher manually assigns/reassigns a payment)
+ *   is authoritative, so reassigning across students with different offsets
+ *   never distorts the sum.
+ * - Manual payments are entered as the real amount and count in full.
+ * - Bank payments include the student's offset kopecks — strip them.
+ */
+export function paymentCreditedAmount(
+  p: { amountReceived: number; creditedAmount?: number | null; source?: string | null },
+  studentOffset: number | null | undefined,
+): number {
+  if (p.creditedAmount != null) return p.creditedAmount;
+  if (p.source === "manual" || studentOffset == null) return p.amountReceived;
+  return p.amountReceived - studentOffset;
+}
+
+/**
  * Single source of truth for a student's balance. Counts conducted individual
  * slots (priced at lessonPrice, full history) plus conducted group slots since
  * GROUP_BILLING_START (priced at groupLessonPrice, falling back to lessonPrice).
@@ -80,7 +97,7 @@ export async function getStudentBalance(s: BillingStudent): Promise<StudentBalan
     }),
     prisma.payment.findMany({
       where: { studentId: s.id, isIgnored: false },
-      select: { amountReceived: true, source: true },
+      select: { amountReceived: true, creditedAmount: true, source: true },
     }),
   ]);
 
@@ -88,11 +105,8 @@ export async function getStudentBalance(s: BillingStudent): Promise<StudentBalan
   const groupConducted = groupBillable;
   const groupPrice = s.groupLessonPrice ?? s.lessonPrice;
   const totalOwed = individualConducted * s.lessonPrice + groupConducted * groupPrice;
-  // Bank payments include the student's offset kopecks (the identifier) — strip it.
-  // Manual payments are entered by the teacher as the real amount and are
-  // authoritative, so they count in full.
   const totalPaid = payments.reduce(
-    (sum, p) => sum + p.amountReceived - (p.source === "manual" ? 0 : s.paymentOffset),
+    (sum, p) => sum + paymentCreditedAmount(p, s.paymentOffset),
     0
   );
   const computedBalance = totalPaid - totalOwed;
